@@ -1,10 +1,11 @@
 // app.js - Lógica principal de RompeHielos
-import { firebaseConfig } from "./firebase-config.js?v=20261022191912";
-import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261022191912";
-import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261022191912";
-import { NIVELES_18, TEMAS_18 } from "./questions-18.js?v=20261022191912";
-import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261022191912";
-import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261022191912";
+import { firebaseConfig } from "./firebase-config.js?v=20261127133206";
+import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261127133206";
+import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261127133206";
+import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261127133206";
+import { NIVELES_18, TEMAS_18 } from "./questions-18.js?v=20261127133206";
+import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261127133206";
+import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261127133206";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -343,7 +344,7 @@ function renderPareja() {
   const order = [pareja.first, 1 - pareja.first];
   $("pareja-status").textContent = `Pregunta ${pareja.index + 1}`;
   $("pareja-card").innerHTML = `
-    <div class="question-hero ${nivel ? `lvl-${nivel.lvl}` : ""}" data-deck="secretos_intimos">
+    <div class="question-hero ${nivel ? (nivel.cls ?? `lvl-${nivel.lvl}`) : ""}" data-deck="secretos_intimos">
       ${nivel ? `<span class="level-badge">${nivel.icon} ${nivel.title}</span>` : ""}
       <p class="question-hero-text">${escapeHtml(questionText(q))}</p>
     </div>`;
@@ -454,7 +455,7 @@ const ROOM_DYNAMICS = [
   { key: "secretos_intimos", mode: "preguntas", category: "secretos_intimos", icon: "🔥", title: "Secretos íntimos (+18)", desc: "Por niveles y temas: lo has hecho, te gustaría o no. Todo en secreto.", gender: true },
   { key: "dilemas_absurdos", mode: "preguntas", category: "dilemas_absurdos", icon: "🤯", title: "Dilemas absurdos", desc: "Votan A o B, Sí o No, o a alguien le toca responder.", gender: true },
   { key: "amigos_fiesta", mode: "preguntas", category: "amigos_fiesta", icon: "🍻", title: "Amigos y carrete", desc: "Anécdotas, votaciones y confesiones para el grupo.", gender: true },
-  { key: "empresas_trabajo", mode: "preguntas", category: "empresas_trabajo", icon: "💼", title: "Trabajo en equipo", desc: "Para conocer al equipo: rondas de respuesta y votaciones.", gender: true },
+  { key: "empresas_trabajo", mode: "preguntas", category: "empresas_trabajo", icon: "💼", title: "Trabajo en equipo", desc: "Por niveles: quién es el favorito del jefe, quién alarga las reuniones y más.", gender: true },
   { key: "reunion_hombres", mode: "preguntas", category: "reunion_hombres", icon: "🍺", title: "Junta de hombres", desc: "Solo para hombres: qué miran primero, quién es el más mandado y más.", audience: "hombre" },
   { key: "reunion_mujeres", mode: "preguntas", category: "reunion_mujeres", icon: "🥂", title: "Junta de mujeres", desc: "Solo para mujeres: qué miran primero, quién stalkea mejor y más.", audience: "mujer" },
   { key: "persona", mode: "persona", icon: "🎁", title: "Para cada persona", desc: "Carteles, profesiones, regalos y agradecimientos para cada uno, en anónimo." },
@@ -1174,13 +1175,43 @@ const setup = {
   revealAuthor: true,
 };
 
+// Mazos que se juegan por niveles y temas (en vez de por tipo de pregunta)
+const LEVELED_DECKS = {
+  secretos_intimos: { niveles: NIVELES_18, temas: TEMAS_18, defaultLevels: [1, 2], colorByLevel: true },
+  empresas_trabajo: { niveles: NIVELES_TRABAJO, temas: TEMAS_TRABAJO, defaultLevels: [1, 2, 3], colorByLevel: false },
+};
+
+function leveledDeck(categoryId) {
+  return LEVELED_DECKS[categoryId] || null;
+}
+
 function isSpicy(dyn) {
-  return dyn.category === "secretos_intimos";
+  return !!leveledDeck(dyn.category);
+}
+
+function temasFor(dyn) {
+  return leveledDeck(dyn.category)?.temas || [];
 }
 
 // Niveles que se pueden elegir: en pareja no tiene sentido "¿quién de la sala?" (nivel 6)
 function levelsFor(dyn) {
-  return NIVELES_18.filter((n) => !(dyn.pair && n.group));
+  return (leveledDeck(dyn.category)?.niveles || []).filter((n) => !(dyn.pair && n.group));
+}
+
+// Nivel de una pregunta según su mazo; el color de la carta por nivel es solo del +18
+function questionLevel(question, categoryId) {
+  const deck = leveledDeck(categoryId);
+  if (!deck || typeof question !== "object" || !question.lvl) return null;
+  const nivel = deck.niveles.find((n) => n.lvl === question.lvl);
+  return nivel ? { ...nivel, cls: deck.colorByLevel ? `lvl-${nivel.lvl}` : "" } : null;
+}
+
+// Al elegir un mazo por niveles se parte con sus niveles por defecto y todos sus temas
+function resetLeveledSetup(dyn) {
+  const deck = leveledDeck(dyn.category);
+  if (!deck) return;
+  setup.levels = new Set(deck.defaultLevels);
+  setup.temas = new Set(deck.temas.map((t) => t.tema));
 }
 
 // Preguntas disponibles para una dinámica (null si la dinámica no usa el banco de preguntas)
@@ -1258,12 +1289,13 @@ function renderHostStep() {
     const byLevel = (lvl) => pool.questions.filter((q) => q.lvl === lvl && setup.temas.has(q.tema)).length;
     const byTema = (tema) => pool.questions.filter((q) => q.tema === tema && setup.levels.has(q.lvl)).length;
     html += step2Section("Intensidad (marca los niveles que quieran)", levelsFor(dyn).map((n) =>
-      toggleRowHtml({ attr: "lvl", value: n.lvl, on: setup.levels.has(n.lvl), icon: n.icon, title: n.title, desc: n.desc, count: byLevel(n.lvl) })
+      toggleRowHtml({ attr: "lvl", value: n.lvl, on: setup.levels.has(n.lvl), icon: n.icon, title: localize(n.title), desc: localize(n.desc), count: byLevel(n.lvl) })
     ).join(""));
-    const temasOn = TEMAS_18.filter((t) => setup.temas.has(t.tema)).length;
+    const temas = temasFor(dyn);
+    const temasOn = temas.filter((t) => setup.temas.has(t.tema)).length;
     html += `<details class="step2-fold" ${temasOpen ? "open" : ""}>
-      <summary>Temas: ${temasOn === TEMAS_18.length ? "todos" : `${temasOn} de ${TEMAS_18.length}`}</summary>
-      <div class="type-toggle-list">${TEMAS_18.map((t) =>
+      <summary>Temas: ${temasOn === temas.length ? "todos" : `${temasOn} de ${temas.length}`}</summary>
+      <div class="type-toggle-list">${temas.map((t) =>
         toggleRowHtml({ attr: "tema", value: t.tema, on: setup.temas.has(t.tema), icon: t.icon, title: localize(t.title), count: byTema(t.tema) })
       ).join("")}</div>
     </details>`;
@@ -1308,10 +1340,10 @@ function updateDynamicOptions() {
       warning = localize(`Este juego está pensado para una junta solo de ${audienceLabel}, y en la sala hay ${outsiders} ${outsiders === 1 ? "persona" : "personas"} de otro género.`);
     }
   }
-  if (isSpicy(dyn) && (setup.levels.has(4) || setup.levels.has(5))) {
+  if (dyn.category === "secretos_intimos" && (setup.levels.has(4) || setup.levels.has(5))) {
     warning = "Los niveles 4 y 5 son muy explícitos: no se recomiendan en contextos de trabajo.";
   }
-  if (isSpicy(dyn) && !dyn.pair && setup.levels.has(6)) {
+  if (dyn.category === "secretos_intimos" && !dyn.pair && setup.levels.has(6)) {
     warning = (warning ? warning + " " : "") + "El nivel 6 pregunta por la gente de esta sala: ojo si hay parejas o ex en el grupo.";
   }
   if (dyn.pair && players.length !== 2) {
@@ -1344,6 +1376,7 @@ $("dynamics-grid").addEventListener("click", (e) => {
   if (!card) return;
   selectedDynamicKey = card.dataset.key;
   setup.types = defaultQuestionTypes(getDynamic(selectedDynamicKey));
+  resetLeveledSetup(getDynamic(selectedDynamicKey));
   hostStep = 2;
   renderDynamicsGrid();
   renderHostStep();
@@ -1933,7 +1966,7 @@ function renderPreguntas(w) {
   const cat = getCategory(room.category);
   const players = activePlayers(w.players);
   const revealGender = !!room.settings?.revealGender;
-  const nivel = typeof question === "object" && question.lvl ? NIVELES_18.find((n) => n.lvl === question.lvl) : null;
+  const nivel = questionLevel(question, room.category);
 
   // El juego ya está arriba y el nivel en la carta: aquí solo el avance
   $("game-status").textContent = `Pregunta ${room.round + 1}`;
@@ -1958,7 +1991,7 @@ function renderPreguntas(w) {
   ensurePanel(
     `preguntas|${room.gameId}|${room.round}|${room.pos}|${room.phase}`,
     `
-    <div class="question-hero ${nivel ? `lvl-${nivel.lvl}` : ""}" data-deck="${escapeAttr(room.category || "")}">
+    <div class="question-hero ${nivel ? (nivel.cls ?? `lvl-${nivel.lvl}`) : ""}" data-deck="${escapeAttr(room.category || "")}">
       ${nivel ? `<span class="level-badge">${nivel.icon} ${nivel.title}</span>` : ""}
       <span class="type-badge">${questionTypeLabel(info)}</span>
       <p class="question-hero-text">${escapeHtml(questionText(question))}</p>
@@ -2521,7 +2554,7 @@ function renderDuo(w) {
   const players = activePlayers(w.players);
   const question = room.deck[room.pos] || "";
   const info = classifyGroupQuestion(question);
-  const nivel = typeof question === "object" && question.lvl ? NIVELES_18.find((n) => n.lvl === question.lvl) : null;
+  const nivel = questionLevel(question, room.category);
   const answered = !!load("session", duoAnswerKey(room));
   const answers = w.answers;
   const everyoneAnswered = allDone(answers.length, players.length);
@@ -2532,7 +2565,7 @@ function renderDuo(w) {
   ensurePanel(
     `duo|${room.gameId}|${room.round}|${answered}|${revealed}|${info.type === "suspect" ? players.length : ""}`,
     `
-    <div class="question-hero ${nivel ? `lvl-${nivel.lvl}` : ""}" data-deck="${escapeAttr(room.category || "")}">
+    <div class="question-hero ${nivel ? (nivel.cls ?? `lvl-${nivel.lvl}`) : ""}" data-deck="${escapeAttr(room.category || "")}">
       ${nivel ? `<span class="level-badge">${nivel.icon} ${nivel.title}</span>` : ""}
       <span class="type-badge">${room.dynamicKey === "secretos_pareja" ? "💞 Responden los dos en secreto" : "⚡ Todos responden en secreto"}</span>
       <p class="question-hero-text">${escapeHtml(questionText(question))}</p>
@@ -3149,9 +3182,9 @@ function renderTvRoom(w) {
     const question = room.deck[room.pos] || "";
     const info = classifyGroupQuestion(question, room.category);
     headline.textContent = questionText(question);
-    const nivel = typeof question === "object" && question.lvl ? NIVELES_18.find((n) => n.lvl === question.lvl) : null;
+    const nivel = questionLevel(question, room.category);
     if (nivel) {
-      $("tv-room-live").classList.add(`lvl-${nivel.lvl}`);
+      if (nivel.cls) $("tv-room-live").classList.add(nivel.cls);
       status.textContent = `${dyn.icon} ${dyn.title} · ${nivel.icon} ${nivel.title}`;
     }
     if (info.type === "open") {
@@ -3305,8 +3338,21 @@ function adminCategory() {
   return categories.find((c) => c.id === $("admin-select-category").value) || categories[0];
 }
 
+// Categorías que se editan con formato, nivel y tema (+18 y Trabajo)
 function is18(cat) {
-  return cat?.id === "secretos_intimos";
+  return !!leveledDeck(cat?.id);
+}
+
+function fillAdminLevelSelectors(cat) {
+  const deck = leveledDeck(cat?.id);
+  if (!deck || $("admin-q-lvl").dataset.cat === cat.id) return;
+  const levelOptions = deck.niveles.map((n) => `<option value="${n.lvl}">${n.icon} ${n.title}</option>`).join("");
+  const temaOptions = deck.temas.map((t) => `<option value="${t.tema}">${t.icon} ${t.title}</option>`).join("");
+  $("admin-q-lvl").innerHTML = levelOptions;
+  $("admin-q-tema").innerHTML = temaOptions;
+  $("admin-filter-lvl").innerHTML = `<option value="">Todos los niveles</option>${levelOptions}`;
+  $("admin-filter-tema").innerHTML = `<option value="">Todos los temas</option>${temaOptions}`;
+  $("admin-q-lvl").dataset.cat = cat.id;
 }
 
 function setupAdminSelectors() {
@@ -3315,14 +3361,7 @@ function setupAdminSelectors() {
   catSelect.innerHTML = categories.map((c) => `<option value="${c.id}">${c.icono || "🧊"} ${escapeHtml(c.titulo)}</option>`).join("");
   if (previous) catSelect.value = previous;
 
-  const levelOptions = NIVELES_18.map((n) => `<option value="${n.lvl}">${n.icon} ${n.title}</option>`).join("");
-  const temaOptions = TEMAS_18.map((t) => `<option value="${t.tema}">${t.icon} ${t.title}</option>`).join("");
-  if (!$("admin-q-lvl").options.length) {
-    $("admin-q-lvl").innerHTML = levelOptions;
-    $("admin-q-tema").innerHTML = temaOptions;
-    $("admin-filter-lvl").innerHTML = `<option value="">Todos los niveles</option>${levelOptions}`;
-    $("admin-filter-tema").innerHTML = `<option value="">Todos los temas</option>${temaOptions}`;
-  }
+  fillAdminLevelSelectors(adminCategory());
 }
 
 function renderAdminForm() {
@@ -3331,6 +3370,7 @@ function renderAdminForm() {
   $("lbl-admin-form-title").textContent = editing ? "✏️ Editando pregunta" : "➕ Agregar pregunta";
   $("btn-admin-save-question").textContent = editing ? "Guardar cambios" : "Agregar";
   $("btn-admin-cancel-edit").hidden = !editing;
+  fillAdminLevelSelectors(cat);
   $("admin-18-fields").hidden = !is18(cat);
   $("admin-q-opts").hidden = !is18(cat) || $("admin-q-fmt").value !== "gusto";
   $("admin-form-hint").hidden = is18(cat);
@@ -3417,7 +3457,7 @@ $("admin-questions-list").addEventListener("click", (e) => {
     if (is18(cat)) {
       $("admin-q-fmt").value = q.fmt || "exp";
       $("admin-q-lvl").value = String(q.lvl || 1);
-      $("admin-q-tema").value = q.tema || TEMAS_18[0].tema;
+      $("admin-q-tema").value = q.tema || leveledDeck(cat.id).temas[0].tema;
       $("admin-q-opts").value = (q.opts || []).join(" | ");
     }
     renderAdminForm();
@@ -3438,8 +3478,9 @@ $("admin-questions-list").addEventListener("click", (e) => {
 
 function adminBadgesHtml(cat, q) {
   if (is18(cat)) {
-    const nivel = NIVELES_18.find((n) => n.lvl === q.lvl);
-    const tema = TEMAS_18.find((t) => t.tema === q.tema);
+    const deck = leveledDeck(cat.id);
+    const nivel = deck.niveles.find((n) => n.lvl === q.lvl);
+    const tema = deck.temas.find((t) => t.tema === q.tema);
     const opts = q.fmt === "gusto" ? `<span class="admin-badge">${(q.opts || []).map(escapeHtml).join(" · ")}</span>` : "";
     return `<span class="admin-badge">${nivel ? `${nivel.icon} ${nivel.title}` : "Sin nivel"}</span>
       <span class="admin-badge">${tema ? `${tema.icon} ${tema.title}` : "Sin tema"}</span>

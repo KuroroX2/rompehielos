@@ -6,7 +6,7 @@ import re, time, pathlib
 
 VERSION = time.strftime("%Y%m%d%H%M%S")
 ROOT = pathlib.Path(__file__).parent
-LOCAL_FILE = r"(\./)?(app|style|firebase-config|questions-data|questions-18|question-types|persona-data|locale)\.(js|css)"
+LOCAL_FILE = r"(\./)?(app|style|firebase-config|questions-data|questions-18|question-types|persona-data|locale|questions-trabajo)\.(js|css)"
 
 for name in ["index.html", "terminos.html", "privacidad.html", "app.js", "questions-data.js", "question-types.js"]:
     path = ROOT / name
