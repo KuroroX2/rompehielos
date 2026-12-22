@@ -18,8 +18,10 @@ service cloud.firestore {
     }
 
     // Salas en vivo: cualquiera con el código puede jugar (no hay login).
+    // Se puede abrir una sala sabiendo su código, pero no pedir la lista de salas abiertas.
     match /salas/{code} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if false;
       allow create, update: if code.matches('^[A-Z0-9]{4,8}$');
       allow delete: if false;
 

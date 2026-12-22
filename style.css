@@ -199,10 +199,12 @@ h1, h2, h3, h4 { text-wrap: balance; }
 
 .btn-icon svg { width: 20px; height: 20px; }
 
-.btn-icon:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-  border-color: var(--line-strong);
+@media (hover: hover) and (pointer: fine) {
+  .btn-icon:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+    border-color: var(--line-strong);
+  }
 }
 
 /* ========== Layout ========== */
@@ -368,9 +370,13 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .mode-card:nth-child(1) { transform: rotate(-1.2deg); }
 .mode-card:nth-child(3) { transform: rotate(1deg); }
 
-.mode-card:hover,
 .mode-card:focus-visible {
   transform: translateY(-4px) rotate(0deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mode-card:hover {
+    transform: translateY(-4px) rotate(0deg);
+  }
 }
 
 .card-header-icon,
@@ -439,9 +445,11 @@ h1, h2, h3, h4 { text-wrap: balance; }
   padding: 6px 11px;
 }
 
-.filter-chip:hover {
-  color: var(--ink);
-  border-color: var(--line-strong);
+@media (hover: hover) and (pointer: fine) {
+  .filter-chip:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+  }
 }
 
 .filter-chip.active {
@@ -465,9 +473,13 @@ h1, h2, h3, h4 { text-wrap: balance; }
   flex-direction: column;
 }
 
-.category-card:hover,
 .category-card:focus-visible {
   transform: translateY(-3px) rotate(-0.6deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .category-card:hover {
+    transform: translateY(-3px) rotate(-0.6deg);
+  }
 }
 
 .category-top {
@@ -563,9 +575,11 @@ h1, h2, h3, h4 { text-wrap: balance; }
   transition: background 0.2s var(--ease-out), color 0.2s var(--ease-out);
 }
 
-.back-btn:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .back-btn:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .turn-pill {
@@ -769,8 +783,10 @@ h1, h2, h3, h4 { text-wrap: balance; }
   font-weight: 800;
 }
 
-.btn-primary:hover:not(:disabled),
-.btn-purple:hover:not(:disabled) { background: var(--hielo-hover); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled),
+  .btn-purple:hover:not(:disabled) { background: var(--hielo-hover);}
+}
 
 .btn-primary:disabled,
 .btn-purple:disabled {
@@ -786,16 +802,20 @@ h1, h2, h3, h4 { text-wrap: balance; }
   font-weight: 800;
 }
 
-.btn-whatsapp:hover:not(:disabled) { background: oklch(0.82 0.16 150); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-whatsapp:hover:not(:disabled) { background: oklch(0.82 0.16 150);}
+}
 
 .btn-secondary {
   background: var(--surface-2);
   border-color: var(--line);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: var(--surface-3);
-  border-color: var(--line-strong);
+@media (hover: hover) and (pointer: fine) {
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--line-strong);
+  }
 }
 
 .btn-danger {
@@ -811,7 +831,9 @@ h1, h2, h3, h4 { text-wrap: balance; }
   margin-top: 16px;
 }
 
-.btn-ghost:hover { color: var(--bad); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover { color: var(--bad);}
+}
 
 /* ========== Formularios ========== */
 .input-field {
@@ -869,7 +891,9 @@ select.input-field { cursor: pointer; }
   transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out), color 0.2s var(--ease-out);
 }
 
-.segmented-opt:hover { border-color: var(--line-strong); }
+@media (hover: hover) and (pointer: fine) {
+  .segmented-opt:hover { border-color: var(--line-strong);}
+}
 
 .segmented-opt.selected {
   border-color: var(--hielo);
@@ -960,7 +984,9 @@ select.input-field { cursor: pointer; }
   pointer-events: none;
 }
 
-.room-code-badge:hover { transform: translateY(-2px); }
+@media (hover: hover) and (pointer: fine) {
+  .room-code-badge:hover { transform: translateY(-2px);}
+}
 
 .room-code-value {
   display: block;
@@ -1058,7 +1084,9 @@ select.input-field { cursor: pointer; }
   gap: 3px;
 }
 
-.dynamic-card-radio:hover { border-color: var(--line-strong); }
+@media (hover: hover) and (pointer: fine) {
+  .dynamic-card-radio:hover { border-color: var(--line-strong);}
+}
 
 .dynamic-card-radio.selected {
   border-color: var(--hielo);
@@ -1175,9 +1203,11 @@ select.input-field { cursor: pointer; }
   transition: background 0.2s var(--ease-out), border-color 0.2s var(--ease-out), transform 0.2s var(--ease-out);
 }
 
-.vote-btn:hover {
-  background: var(--surface-2);
-  border-color: var(--hielo);
+@media (hover: hover) and (pointer: fine) {
+  .vote-btn:hover {
+    background: var(--surface-2);
+    border-color: var(--hielo);
+  }
 }
 
 .vote-btn:active { transform: scale(0.98); }
@@ -1889,7 +1919,9 @@ select.input-field { cursor: pointer; }
   text-underline-offset: 4px;
 }
 
-.footer-link-btn:hover { color: var(--hielo); }
+@media (hover: hover) and (pointer: fine) {
+  .footer-link-btn:hover { color: var(--hielo);}
+}
 
 /* ========== Experiencia (+18) ========== */
 .vote-btn.exp-0 { border-color: var(--ok-line); background: var(--ok-soft); }
@@ -1949,7 +1981,9 @@ select.input-field { cursor: pointer; }
   transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
 }
 
-.cartel-chip:hover:not(:disabled) { border-color: var(--hielo); }
+@media (hover: hover) and (pointer: fine) {
+  .cartel-chip:hover:not(:disabled) { border-color: var(--hielo);}
+}
 
 .cartel-chip.selected {
   background: var(--hielo);
@@ -2028,7 +2062,9 @@ select.input-field { cursor: pointer; }
   cursor: pointer;
 }
 
-.gift-hide:hover { color: var(--bad); border-color: var(--bad); }
+@media (hover: hover) and (pointer: fine) {
+  .gift-hide:hover { color: var(--bad); border-color: var(--bad);}
+}
 
 /* Botón "listo": sin marcar es una invitación, marcado es un bloque verde sólido */
 .ready-btn {
@@ -2064,7 +2100,9 @@ select.input-field { cursor: pointer; }
 
 /* Jugadores que el anfitrión puede tocar para expulsar */
 .kickable { cursor: pointer; transition: border-color 0.15s var(--ease-out), background 0.15s var(--ease-out); }
-.kickable:hover { border-color: var(--bad); background: var(--bad-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .kickable:hover { border-color: var(--bad); background: var(--bad-soft);}
+}
 
 .action-choice { flex-direction: column; gap: 2px; }
 .action-choice small { font-size: 13px; font-weight: 600; opacity: 0.85; }
@@ -2196,7 +2234,9 @@ a.brand { text-decoration: none; color: inherit; }
   transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
 }
 
-.invite-chip:hover { border-color: var(--hielo); }
+@media (hover: hover) and (pointer: fine) {
+  .invite-chip:hover { border-color: var(--hielo);}
+}
 
 .invite-code {
   font-size: 15px;
@@ -2446,3 +2486,18 @@ a.brand { text-decoration: none; color: inherit; }
 
 a.brand { min-height: 44px; }
 .gate-check a { display: inline-block; padding: 4px 0; }
+
+/* Los resultados se animan una sola vez: si llega un voto tardío, cambian sin partir de cero */
+.settled .result-fill,
+.settled .result-row,
+.settled .stat-pair,
+.settled .reveal-headline,
+.settled .reveal-sub,
+.settled .gift-card:not(:last-child),
+.settled .wall-note:not(:first-child) { animation: none !important; }
+
+/* En celulares no existe "pasar el mouse": iPhone dejaba iluminada la última opción tocada */
+.vote-btn, .btn { -webkit-appearance: none; appearance: none; touch-action: manipulation; }
+
+/* Jugador con la pantalla bloqueada o en otra app */
+.status-chip.is-away { opacity: 0.65; border-style: dashed; }

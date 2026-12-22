@@ -1,11 +1,11 @@
 // app.js - Lógica principal de RompeHielos
-import { firebaseConfig } from "./firebase-config.js?v=20261127133206";
-import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261127133206";
-import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261127133206";
-import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261127133206";
-import { NIVELES_18, TEMAS_18 } from "./questions-18.js?v=20261127133206";
-import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261127133206";
-import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261127133206";
+import { firebaseConfig } from "./firebase-config.js?v=20261222172934";
+import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261222172934";
+import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261222172934";
+import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261222172934";
+import { NIVELES_18, TEMAS_18, INOCENTES, armarNoche } from "./questions-18.js?v=20261222172934";
+import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261222172934";
+import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261222172934";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -23,6 +23,8 @@ import {
   orderBy,
   limit,
   serverTimestamp,
+  disableNetwork,
+  enableNetwork,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
@@ -129,6 +131,17 @@ function load(kind, key) {
 }
 function unstore(kind, key) {
   try { (kind === "local" ? localStorage : sessionStorage).removeItem(key); } catch {}
+}
+
+// Pinta solo si el contenido cambió. Firestore avisa por cada latido de cada celular, y volver a
+// escribir lo mismo reiniciaba la animación de las barras y podía comerse un toque en pleno voto.
+// Si los resultados ya se mostraron y llega un voto tardío, se actualizan sin animarse de nuevo.
+const painted = new WeakMap();
+function paint(el, html) {
+  if (!el || painted.get(el) === html) return;
+  if (painted.get(el)) el.classList.add("settled");
+  painted.set(el, html);
+  el.innerHTML = html;
 }
 
 function switchView(viewId) {
@@ -447,24 +460,28 @@ $("btn-back-solo-categories").addEventListener("click", () => switchView("view-h
 //   salas/{code}/muro                  mensajes del muro anónimo
 // Solo el anfitrión avanza fases y rondas; todos los celulares reaccionan al snapshot.
 
-const HEARTBEAT_MS = 25000;
-const STALE_MS = 75000;
+const HEARTBEAT_MS = 20000;
+const STALE_MS = 90000;
+const AWAY_MS = 15 * 60 * 1000; // hasta aquí se muestra como ausente; después desaparece de la lista
 
 const ROOM_DYNAMICS = [
+  { key: "noche18", mode: "preguntas", category: "secretos_intimos", noche: true, icon: "💣", title: "Noche +18", desc: "Parte inocente y, sin aviso, cae una bomba. Voto secreto, cero filtro.", gender: true },
   { key: "quien_es_mas_probable", mode: "preguntas", category: "quien_es_mas_probable", icon: "👉", title: "¿Quién es más probable?", desc: "Cada uno vota por alguien del grupo y se revela el ranking." },
   { key: "secretos_intimos", mode: "preguntas", category: "secretos_intimos", icon: "🔥", title: "Secretos íntimos (+18)", desc: "Por niveles y temas: lo has hecho, te gustaría o no. Todo en secreto.", gender: true },
-  { key: "dilemas_absurdos", mode: "preguntas", category: "dilemas_absurdos", icon: "🤯", title: "Dilemas absurdos", desc: "Votan A o B, Sí o No, o a alguien le toca responder.", gender: true },
-  { key: "amigos_fiesta", mode: "preguntas", category: "amigos_fiesta", icon: "🍻", title: "Amigos y carrete", desc: "Anécdotas, votaciones y confesiones para el grupo.", gender: true },
-  { key: "empresas_trabajo", mode: "preguntas", category: "empresas_trabajo", icon: "💼", title: "Trabajo en equipo", desc: "Por niveles: quién es el favorito del jefe, quién alarga las reuniones y más.", gender: true },
-  { key: "reunion_hombres", mode: "preguntas", category: "reunion_hombres", icon: "🍺", title: "Junta de hombres", desc: "Solo para hombres: qué miran primero, quién es el más mandado y más.", audience: "hombre" },
-  { key: "reunion_mujeres", mode: "preguntas", category: "reunion_mujeres", icon: "🥂", title: "Junta de mujeres", desc: "Solo para mujeres: qué miran primero, quién stalkea mejor y más.", audience: "mujer" },
+  { key: "dilemas_absurdos", retired: true, mode: "preguntas", category: "dilemas_absurdos", icon: "🤯", title: "Dilemas absurdos", desc: "Votan A o B, Sí o No, o a alguien le toca responder.", gender: true },
+  { key: "amigos_fiesta", retired: true, mode: "preguntas", category: "amigos_fiesta", icon: "🍻", title: "Amigos y carrete", desc: "Anécdotas, votaciones y confesiones para el grupo.", gender: true },
+  { key: "empresas_trabajo", retired: true, mode: "preguntas", category: "empresas_trabajo", icon: "💼", title: "Trabajo en equipo", desc: "Por niveles: quién es el favorito del jefe, quién alarga las reuniones y más.", gender: true },
+  { key: "reunion_hombres", retired: true, mode: "preguntas", category: "reunion_hombres", icon: "🍺", title: "Junta de hombres", desc: "Solo para hombres: qué miran primero, quién es el más mandado y más.", audience: "hombre" },
+  { key: "reunion_mujeres", retired: true, mode: "preguntas", category: "reunion_mujeres", icon: "🥂", title: "Junta de mujeres", desc: "Solo para mujeres: qué miran primero, quién stalkea mejor y más.", audience: "mujer" },
   { key: "persona", mode: "persona", icon: "🎁", title: "Para cada persona", desc: "Carteles, profesiones, regalos y agradecimientos para cada uno, en anónimo." },
   { key: "confesiones", mode: "confesiones", icon: "🕵️", title: "Confesiones anónimas", desc: "Cada uno escribe una confesión y el grupo adivina de quién es.", author: true },
   { key: "tres", mode: "tres", icon: "🎭", title: "2 mentiras y 1 verdad", desc: "Cada uno escribe 3 afirmaciones y el resto adivina la real." },
   { key: "secretos_pareja", mode: "duo", category: "secretos_intimos", icon: "💞", title: "Secretos en pareja (+18)", desc: "Para 2 personas: responden en secreto y se revela a la vez qué eligió cada uno.", pair: true },
-  { key: "duo", mode: "duo", icon: "⚡", title: "Respuestas en sincronía", desc: "Todos responden la misma pregunta en secreto y se revelan juntas." },
+  { key: "duo", retired: true, mode: "duo", icon: "⚡", title: "Respuestas en sincronía", desc: "Todos responden la misma pregunta en secreto y se revelan juntas." },
   { key: "muro", mode: "muro", icon: "🧱", title: "Muro anónimo", desc: "Mensajes sin nombre que aparecen en vivo en todos los celulares." },
 ];
+
+// "retired": el grupo los encontró aburridos. No se ofrecen, pero siguen aquí por si vuelven.
 
 // Títulos y descripciones de los juegos en el idioma de la región
 ROOM_DYNAMICS.forEach((d) => {
@@ -489,14 +506,30 @@ if (!load("local", "rh_player_id")) store("local", "rh_player_id", profile.playe
 
 let roomWatcher = null;       // sala en la que juega este celular
 let heartbeatTimer = null;
-let selectedDynamicKey = "quien_es_mas_probable";
+let selectedDynamicKey = "noche18";
 let lastPanelKey = null;
 
 // Un jugador está conectado si su última señal es reciente comparada con la más reciente de la sala.
 // Todas las señales usan la hora del servidor, así no importa si el reloj de algún celular está desfasado.
 function activePlayers(players) {
   const newest = Math.max(0, ...players.map((p) => p.lastSeen || 0));
-  return players.filter((p) => !p.lastSeen || newest - p.lastSeen < STALE_MS);
+  return players.filter((p) => p.id === profile.playerId || !p.lastSeen || newest - p.lastSeen < STALE_MS);
+}
+
+// Con la pantalla bloqueada o en otra app: no se lo espera para votar, pero se sigue viendo en la lista
+function awayPlayers(players) {
+  const newest = Math.max(0, ...players.map((p) => p.lastSeen || 0));
+  const active = new Set(activePlayers(players).map((p) => p.id));
+  return players.filter((p) => !active.has(p.id) && newest - p.lastSeen < AWAY_MS);
+}
+
+function awayChipsHtml(players) {
+  return awayPlayers(players)
+    .map((p) => {
+      const kick = isHost() ? `data-kick="${escapeAttr(p.id)}" data-kick-name="${escapeAttr(p.name)}" role="button"` : "";
+      return `<span class="status-chip is-away ${kick ? "kickable" : ""}" ${kick}>💤 ${escapeHtml(p.name)} (ausente)</span>`;
+    })
+    .join("");
 }
 
 function toMillis(value) {
@@ -593,12 +626,12 @@ function createRoomWatcher(code, onUpdate, onMissing) {
     onSnapshot(collection(db, "salas", code, "players"), (snap) => {
       w.players = snap.docs
         .map((d) => {
-          const data = d.data({ serverTimestamps: "estimate" });
+          const data = d.data({ serverTimestamps: "previous" });
           return { id: d.id, ...data, lastSeen: toMillis(data.lastSeen), joinedAt: toMillis(data.joinedAt) };
         })
-        .sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+        .sort((a, b) => (a.joinedAt || Infinity) - (b.joinedAt || Infinity) || 0);
       onUpdate(w);
-    })
+    }, (err) => console.warn("Error escuchando jugadores:", err))
   );
 
   w.stop = () => [...w.unsubs, ...w.roundUnsubs, ...w.gameUnsubs].forEach((u) => u());
@@ -679,7 +712,7 @@ async function removeGhostsWithMyName(code) {
   try {
     const snap = await getDocs(collection(db, "salas", code, "players"));
     const players = snap.docs.map((d) => {
-      const data = d.data({ serverTimestamps: "estimate" });
+      const data = d.data({ serverTimestamps: "previous" });
       return { id: d.id, name: data.name, lastSeen: toMillis(data.lastSeen) };
     });
     const activeIds = new Set(activePlayers(players).map((p) => p.id));
@@ -802,7 +835,7 @@ async function nameTakenInRoom(code, name) {
   if (!clean) return false;
   const snap = await getDocs(collection(db, "salas", code, "players"));
   const players = snap.docs.map((d) => {
-    const data = d.data({ serverTimestamps: "estimate" });
+    const data = d.data({ serverTimestamps: "previous" });
     return { id: d.id, name: data.name || "", lastSeen: toMillis(data.lastSeen) };
   });
   return activePlayers(players).some((p) => p.id !== profile.playerId && p.name.trim().toLowerCase() === clean);
@@ -889,9 +922,35 @@ function heartbeat() {
   maybeClaimHost();
 }
 
+// iPhone corta la conexión al bloquear la pantalla y a veces no se entera al volver: se veía una
+// lista vieja de jugadores. Si estuvo oculto un rato, se fuerza una conexión nueva.
+const RECONNECT_AFTER_MS = 10000;
+let hiddenSince = 0;
+let reconnecting = false;
+
+async function comeBack() {
+  const away = hiddenSince ? Date.now() - hiddenSince : 0;
+  hiddenSince = 0;
+  if (!roomWatcher) return;
+  if (away > RECONNECT_AFTER_MS && !reconnecting) {
+    reconnecting = true;
+    try {
+      await disableNetwork(db);
+    } catch {}
+    try {
+      await enableNetwork(db);
+    } catch {}
+    reconnecting = false;
+  }
+  heartbeat();
+}
+
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") heartbeat();
+  if (document.visibilityState === "visible") comeBack();
+  else hiddenSince = Date.now();
 });
+window.addEventListener("pageshow", (e) => { if (e.persisted) { hiddenSince = hiddenSince || 1; comeBack(); } });
+window.addEventListener("online", heartbeat);
 window.addEventListener("focus", heartbeat);
 
 // El dueño de la sala (quien la creó) recupera el anfitrión apenas vuelve.
@@ -1004,7 +1063,7 @@ async function leaveRoomByCode(code, others = null) {
     if (!others) {
       const snap = await getDocs(collection(db, "salas", code, "players"));
       const players = snap.docs.map((d) => {
-        const data = d.data({ serverTimestamps: "estimate" });
+        const data = d.data({ serverTimestamps: "previous" });
         return { id: d.id, lastSeen: toMillis(data.lastSeen), joinedAt: toMillis(data.joinedAt) };
       }).sort((a, b) => a.joinedAt - b.joinedAt);
       others = activePlayers(players).filter((p) => p.id !== profile.playerId);
@@ -1172,7 +1231,7 @@ const setup = {
   temas: new Set(TEMAS_18.map((t) => t.tema)),
   variant: PERSONA_VARIANTS[0].key,
   revealGender: true,
-  revealAuthor: true,
+  revealAuthor: false,
 };
 
 // Mazos que se juegan por niveles y temas (en vez de por tipo de pregunta)
@@ -1225,6 +1284,7 @@ function dynamicPool(dyn) {
 function setupQuestions(dyn) {
   const pool = dynamicPool(dyn);
   if (!pool) return [];
+  if (dyn.noche) return [...pool.questions, ...INOCENTES];
   if (isSpicy(dyn)) {
     const allowed = new Set(levelsFor(dyn).map((n) => n.lvl));
     return pool.questions.filter((q) => allowed.has(q.lvl) && setup.levels.has(q.lvl) && setup.temas.has(q.tema));
@@ -1246,7 +1306,7 @@ function step2Section(title, rows) {
 }
 
 // Los juegos que mejor funcionan van arriba; el resto queda a un toque en "Más juegos"
-const FEATURED_DYNAMICS = ["secretos_intimos", "quien_es_mas_probable", "confesiones", "dilemas_absurdos"];
+const FEATURED_DYNAMICS = ["noche18", "secretos_intimos", "quien_es_mas_probable", "confesiones"];
 
 function dynamicCardHtml(d) {
   const on = d.key === selectedDynamicKey;
@@ -1260,7 +1320,7 @@ function dynamicCardHtml(d) {
 
 function renderDynamicsGrid() {
   const featured = FEATURED_DYNAMICS.map(getDynamic);
-  const others = ROOM_DYNAMICS.filter((d) => !FEATURED_DYNAMICS.includes(d.key));
+  const others = ROOM_DYNAMICS.filter((d) => !d.retired && !FEATURED_DYNAMICS.includes(d.key));
   const openMore = others.some((d) => d.key === selectedDynamicKey) && hostStep === 1 && selectedDynamicKey !== FEATURED_DYNAMICS[0];
   $("dynamics-grid").innerHTML = `
     <div class="dynamics-featured">${featured.map(dynamicCardHtml).join("")}</div>
@@ -1285,6 +1345,8 @@ function renderHostStep() {
     html += step2Section("¿Qué van a dedicarle a cada persona?", PERSONA_VARIANTS.map((v) =>
       toggleRowHtml({ attr: "variant", value: v.key, on: setup.variant === v.key, icon: v.icon, title: v.title, desc: v.desc })
     ).join(""));
+  } else if (dyn.noche) {
+    html += `<div class="notice notice-safe">Son 60 preguntas mezcladas al azar. Nadie sabe cuándo viene la fuerte, y el anfitrión puede saltar cualquiera.</div>`;
   } else if (pool && isSpicy(dyn)) {
     const byLevel = (lvl) => pool.questions.filter((q) => q.lvl === lvl && setup.temas.has(q.tema)).length;
     const byTema = (tema) => pool.questions.filter((q) => q.tema === tema && setup.levels.has(q.lvl)).length;
@@ -1340,10 +1402,12 @@ function updateDynamicOptions() {
       warning = localize(`Este juego está pensado para una junta solo de ${audienceLabel}, y en la sala hay ${outsiders} ${outsiders === 1 ? "persona" : "personas"} de otro género.`);
     }
   }
-  if (dyn.category === "secretos_intimos" && (setup.levels.has(4) || setup.levels.has(5))) {
+  if (dyn.noche) {
+    warning = "Incluye preguntas muy explícitas sobre la gente de esta sala. Juéguenlo solo si todos están de acuerdo.";
+  } else if (dyn.category === "secretos_intimos" && (setup.levels.has(4) || setup.levels.has(5))) {
     warning = "Los niveles 4 y 5 son muy explícitos: no se recomiendan en contextos de trabajo.";
   }
-  if (dyn.category === "secretos_intimos" && !dyn.pair && setup.levels.has(6)) {
+  if (dyn.category === "secretos_intimos" && !dyn.noche && !dyn.pair && setup.levels.has(6)) {
     warning = (warning ? warning + " " : "") + "El nivel 6 pregunta por la gente de esta sala: ojo si hay parejas o ex en el grupo.";
   }
   if (dyn.pair && players.length !== 2) {
@@ -1360,7 +1424,7 @@ function updateDynamicOptions() {
   const pending = ready.guests.length - ready.readyCount;
   $("btn-start-dynamic").hidden = !canStart;
   $("btn-start-dynamic").textContent = (ready.allReady ? "Empezar" : `Empezar igual (${ready.readyCount} de ${ready.guests.length} listos)`) +
-    (usesQuestions ? ` · ${questionCount} preguntas` : "");
+    (usesQuestions && !dyn.noche ? ` · ${questionCount} preguntas` : "");
   $("start-wait-msg").hidden = canStart && pending === 0;
   $("start-wait-msg").textContent =
     questionCount === 0 ? (isSpicy(dyn) ? "☝️ Marca al menos un nivel y un tema." : "☝️ Marca al menos un tipo de pregunta.")
@@ -1416,8 +1480,8 @@ function renderLobby(w) {
   const { active, readyCount } = lobbyReadiness(w);
   const host = isHost();
   $("lbl-player-count").textContent = active.length;
-  $("room-players-list").innerHTML = playerChipsHtml(active, w.room.hostId, w.room);
-  $("setup-players-list").innerHTML = playerChipsHtml(active, w.room.hostId, w.room);
+  paint($("room-players-list"), playerChipsHtml(active, w.room.hostId, w.room) + awayChipsHtml(w.players));
+  paint($("setup-players-list"), playerChipsHtml(active, w.room.hostId, w.room) + awayChipsHtml(w.players));
   const hostPlayer = w.players.find((p) => p.id === w.room.hostId);
   $("lbl-host-indicator").textContent = host ? "👑 Eres el anfitrión" : `Anfitrión: ${hostPlayer?.name || "..."}`;
   $("host-lobby-actions").hidden = !host;
@@ -1518,8 +1582,33 @@ function gameResetFields() {
   };
 }
 
+// Preguntas que este celular ya jugó como anfitrión, para que un grupo que repite no vea las mismas.
+// Solo guarda el id de la pregunta (nunca votos ni nombres) y queda en el celular.
+const PLAYED_KEY = "rh_jugadas";
+const PLAYED_MAX = 500;
+
+function playedIds() {
+  try { return JSON.parse(load("local", PLAYED_KEY) || "[]"); } catch { return []; }
+}
+
+function markPlayed(room) {
+  const q = room.mode === "preguntas" ? room.deck?.[room.pos] : null;
+  if (!q) return;
+  const id = questionId(room.category || "", q);
+  store("local", PLAYED_KEY, JSON.stringify([...playedIds().filter((x) => x !== id), id].slice(-PLAYED_MAX)));
+}
+
+// Primero las que no han salido; las ya jugadas quedan al final
 function filteredDeck(dyn) {
-  return shuffleArray(setupQuestions(dyn));
+  const played = new Set(playedIds());
+  const yaSalio = (q) => played.has(questionId(dyn.category || "", q));
+  if (dyn.noche) return armarNoche(dynamicPool(dyn).questions, {
+    shuffle: shuffleArray,
+    yaSalio,
+    inocentes: getCategory("quien_es_mas_probable").preguntas.map((q) => ({ t: questionText(q), fmt: "quien", lvl: 0, tema: "inocente" })),
+  });
+  const deck = shuffleArray(setupQuestions(dyn));
+  return [...deck.filter((q) => !yaSalio(q)), ...deck.filter(yaSalio)];
 }
 
 // Reparte a cada jugador N-1 carteles distintos. Si alcanzan, ningún cartel se repite en toda la ronda.
@@ -1902,7 +1991,7 @@ function renderGame(w) {
 
   const renderers = { preguntas: renderPreguntas, confesiones: renderConfesiones, tres: renderTres, duo: renderDuo, muro: renderMuro, persona: renderPersona };
   renderers[room.mode]?.(w);
-  $("game-player-status").innerHTML = playerStatusHtml(w);
+  paint($("game-player-status"), playerStatusHtml(w));
 }
 
 // ---------- Estados por jugador ("Juan votó", "Vale envió") ----------
@@ -1940,13 +2029,13 @@ function playerStatusHtml(w) {
       return `<span class="status-chip ${done ? "is-done" : ""} ${kick ? "kickable" : ""}" ${kick}>${done ? "✅" : "⏳"} ${escapeHtml(p.name)}${done ? ` ${step.verb}` : ""}</span>`;
     })
     .join("");
-  return `<div class="status-chips">${chips}</div>`;
+  return `<div class="status-chips">${chips}${awayChipsHtml(w.players)}</div>`;
 }
 
 function markStepDone() {
   const step = currentStep(roomWatcher?.room);
   if (!step) return;
-  updateDoc(doc(db, "salas", roomWatcher.code, "players", profile.playerId), { doneFor: step.key }).catch(() => {});
+  updateDoc(doc(db, "salas", roomWatcher.code, "players", profile.playerId), { doneFor: step.key, lastSeen: serverTimestamp() }).catch(() => {});
 }
 
 // Reconstruye el panel solo cuando cambia la fase o la ronda, así no se borra lo que alguien está escribiendo
@@ -1974,12 +2063,12 @@ function renderPreguntas(w) {
   if (room.phase === "summary") {
     $("game-status").textContent = "Resumen de la partida";
     ensurePanel(`summary|${room.gameId}|${(room.highlights || []).length}`, summaryHtml(room.highlights || [], room.revealed || 0));
-    $("game-host-bar").innerHTML = isHost()
+    paint($("game-host-bar"), isHost()
       ? hostButtons([
           { action: "next-question", label: "Seguir jugando", cls: "btn-secondary" },
           { action: "end-game", label: "Elegir otro juego", cls: "btn-purple" },
         ])
-      : nonHostNote("El anfitrión elige si siguen o cambian de juego.");
+      : nonHostNote("El anfitrión elige si siguen o cambian de juego."));
     return;
   }
 
@@ -2014,7 +2103,7 @@ function renderPreguntas(w) {
   if (room.phase === "vote") {
     const myVote = getMyVote(room);
     if (myVote) {
-      $("g-vote-area").innerHTML = votedHtml(myVote);
+      paint($("g-vote-area"), votedHtml(myVote));
     } else {
       let buttons;
       if (info.type === "yesno") {
@@ -2030,18 +2119,18 @@ function renderPreguntas(w) {
       } else {
         buttons = players.map((p) => ({ value: p.id, label: p.name, html: `<span class="vote-avatar">${p.avatar || "👤"}</span> ${escapeHtml(p.name)}` }));
       }
-      $("g-vote-area").innerHTML = voteButtonsHtml(buttons);
+      paint($("g-vote-area"), voteButtonsHtml(buttons));
     }
     $("g-progress").textContent = `🗳️ ${votes.length} de ${players.length} votaron`;
-    $("g-results").innerHTML = "";
-    $("game-host-bar").innerHTML = host
+    paint($("g-results"), "");
+    paint($("game-host-bar"), host
       ? hostButtons([waitingButton(everyoneVoted, votes.length, players.length, "show-results", "📊 Mostrar resultados", room), SKIP_BUTTON])
-      : nonHostNote("Cuando todos voten, el anfitrión sigue.");
+      : nonHostNote("Cuando todos voten, el anfitrión sigue."));
     return;
   }
 
   // Resultados
-  $("g-vote-area").innerHTML = "";
+  paint($("g-vote-area"), "");
   $("g-progress").textContent = "";
   if (votes.length > 0) {
     let html;
@@ -2049,13 +2138,13 @@ function renderPreguntas(w) {
     else if (info.type === "choice") html = choiceResultsHtml(votes, info.options);
     else if (info.type === "experience") html = experienceResultsHtml(votes, revealGender);
     else html = yesNoResultsHtml(votes, info, revealGender);
-    $("g-results").innerHTML = `<div class="results-box">${html}</div>`;
+    paint($("g-results"), `<div class="results-box">${html}</div>`);
   } else {
-    $("g-results").innerHTML = `<p class="muted-small center">Nadie votó en esta ronda.</p>`;
+    paint($("g-results"), `<p class="muted-small center">Nadie votó en esta ronda.</p>`);
   }
-  $("game-host-bar").innerHTML = host
+  paint($("game-host-bar"), host
     ? hostButtons(resultsHostButtons(room))
-    : nonHostNote("Esperando la siguiente pregunta...");
+    : nonHostNote("Esperando la siguiente pregunta..."));
 }
 
 // ---------- Preguntas abiertas: ruleta + veredicto del grupo ----------
@@ -2131,25 +2220,25 @@ function renderOpenQuestion(w, players, host) {
     const key = `${room.gameId}|${room.round}|${sp?.id || "-"}`;
     if (area.dataset.key !== key) {
       area.dataset.key = key;
-      area.innerHTML = sp
+      paint(area, sp
         ? `<div class="speaker-card ${isMe ? "is-me" : ""}">
              <span class="eyebrow">Le toca responder en voz alta a</span>
              <div class="speaker-name">${sp.avatar} ${escapeHtml(sp.name)}</div>
              <p>${isMe ? "🎤 ¡Te toca! Responde y después el grupo vota tu respuesta." : "Cuando termine de responder, todos votan su respuesta en secreto."}</p>
            </div>`
-        : `<div class="speaker-card"><p>Respondan en voz alta, uno por uno.</p></div>`;
+        : `<div class="speaker-card"><p>Respondan en voz alta, uno por uno.</p></div>`);
       if (sp && !spunSpeakers.has(key)) {
         spunSpeakers.add(key);
         spinToSpeaker(area.querySelector(".speaker-card"), players);
       }
     }
     $("g-progress").textContent = "";
-    $("g-results").innerHTML = "";
-    $("game-host-bar").innerHTML = host
+    paint($("g-results"), "");
+    paint($("game-host-bar"), host
       ? hostButtons(sp
           ? [{ action: "reroll-speaker", label: "🎲 Otra persona", cls: "btn-secondary" }, { action: "open-rate", label: "¡Ya respondió! A votar", cls: "btn-purple" }]
           : [{ action: "next-question", label: "Siguiente pregunta" }])
-      : nonHostNote("El anfitrión avisa cuando termine de responder.");
+      : nonHostNote("El anfitrión avisa cuando termine de responder."));
     return;
   }
 
@@ -2158,29 +2247,29 @@ function renderOpenQuestion(w, players, host) {
   const everyoneVoted = allDone(votes.length, voters.length);
 
   if (room.phase === "rate") {
-    if (isMe) area.innerHTML = `<div class="speaker-card is-me"><div class="speaker-name">🙈</div><p>El grupo está votando tu respuesta…</p></div>`;
-    else if (getMyVote(room)) area.innerHTML = votedHtml();
+    if (isMe) paint(area, `<div class="speaker-card is-me"><div class="speaker-name">🙈</div><p>El grupo está votando tu respuesta…</p></div>`);
+    else if (getMyVote(room)) paint(area, votedHtml());
     else {
-      area.innerHTML = `<p class="guess-prompt">¿Qué te pareció la respuesta de ${escapeHtml(sp.name)}?</p>` +
-        voteButtonsHtml(RATING_OPTIONS.map((o) => ({ value: o.value, label: o.label, html: o.label, cls: "option compact" })));
+      paint(area, `<p class="guess-prompt">¿Qué te pareció la respuesta de ${escapeHtml(sp.name)}?</p>` +
+        voteButtonsHtml(RATING_OPTIONS.map((o) => ({ value: o.value, label: o.label, html: o.label, cls: "option compact" }))));
     }
     $("g-progress").textContent = `🗳️ ${votes.length} de ${voters.length} votaron`;
-    $("g-results").innerHTML = "";
-    $("game-host-bar").innerHTML = host
+    paint($("g-results"), "");
+    paint($("game-host-bar"), host
       ? hostButtons([waitingButton(everyoneVoted, votes.length, voters.length, "show-results", "Ver el veredicto", room), SKIP_BUTTON])
-      : nonHostNote("Cuando todos voten, el anfitrión muestra el veredicto.");
+      : nonHostNote("Cuando todos voten, el anfitrión muestra el veredicto."));
     return;
   }
 
   // Veredicto
-  area.innerHTML = "";
+  paint(area, "");
   $("g-progress").textContent = "";
-  $("g-results").innerHTML = votes.length
+  paint($("g-results"), votes.length
     ? `<div class="results-box">${ratingResultsHtml(votes, sp.name)}</div>`
-    : `<p class="muted-small center">Nadie votó esta respuesta.</p>`;
-  $("game-host-bar").innerHTML = host
+    : `<p class="muted-small center">Nadie votó esta respuesta.</p>`);
+  paint($("game-host-bar"), host
     ? hostButtons(resultsHostButtons(room))
-    : nonHostNote("Esperando la siguiente pregunta...");
+    : nonHostNote("Esperando la siguiente pregunta..."));
 }
 
 // Los resultados solo se muestran cuando votó cada jugador conectado
@@ -2280,9 +2369,9 @@ function renderConfesiones(w) {
     );
     const everyoneSent = allDone(w.subs.length, players.length);
     $("g-progress").textContent = `✍️ ${w.subs.length} de ${players.length} ya enviaron`;
-    $("game-host-bar").innerHTML = host
+    paint($("game-host-bar"), host
       ? hostButtons([w.subs.length ? waitingButton(everyoneSent, w.subs.length, players.length, "conf-start-vote", "🗳️ Empezar votación", room) : { action: "conf-start-vote", label: "⏳ Esperando la primera confesión", disabled: true }])
-      : nonHostNote("Cuando todos envíen, el anfitrión empieza la votación.");
+      : nonHostNote("Cuando todos envíen, el anfitrión empieza la votación."));
     return;
   }
 
@@ -2311,22 +2400,22 @@ function renderConfesiones(w) {
   // Los resultados aparecen en todos los celulares a la vez, cuando el anfitrión los muestra
   const showResults = room.phase === "results";
 
-  if (myVote) $("g-vote-area").innerHTML = votedHtml(myVote);
+  if (myVote) paint($("g-vote-area"), votedHtml(myVote));
   else if (!showResults)
-    $("g-vote-area").innerHTML = voteButtonsHtml(
+    paint($("g-vote-area"), voteButtonsHtml(
       players.map((p) => ({ value: p.id, label: p.name, html: `<span class="vote-avatar">${p.avatar || "👤"}</span> ${escapeHtml(p.name)}` }))
-    );
-  else $("g-vote-area").innerHTML = "";
+    ));
+  else paint($("g-vote-area"), "");
 
   $("g-progress").textContent = `🗳️ ${votes.length} de ${players.length} votaron`;
   let results = showResults && votes.length ? `<div class="results-box">${suspectResultsHtml(votes, w.players)}</div>` : "";
   if (room.currentAuthor) {
     results += `<div class="author-reveal"><span class="eyebrow">💥 La confesión era de</span><div class="speaker-name">${escapeHtml(room.currentAuthor)}</div></div>`;
   }
-  $("g-results").innerHTML = results;
+  paint($("g-results"), results);
 
   const isLast = room.pos + 1 >= room.order.length;
-  $("game-host-bar").innerHTML = host
+  paint($("game-host-bar"), host
     ? hostButtons(
         !showResults
           ? [revealOrNext(false, everyoneVoted, votes.length, players.length, "conf-show-results", "📊 Mostrar resultados")]
@@ -2335,7 +2424,7 @@ function renderConfesiones(w) {
               { action: "conf-next", label: isLast ? "Terminar ronda ➔" : "Siguiente confesión ➔" },
             ]
       )
-    : nonHostNote(showResults ? "Esperando al anfitrión..." : "El anfitrión muestra los resultados cuando todos voten.");
+    : nonHostNote(showResults ? "Esperando al anfitrión..." : "El anfitrión muestra los resultados cuando todos voten."));
 }
 
 async function submitConfession() {
@@ -2396,9 +2485,9 @@ function renderTres(w) {
     );
     const everyoneWrote = allDone(w.subs.length, players.length);
     $("g-progress").textContent = `✍️ ${w.subs.length} de ${players.length} están listos`;
-    $("game-host-bar").innerHTML = host
+    paint($("game-host-bar"), host
       ? hostButtons([w.subs.length ? waitingButton(everyoneWrote, w.subs.length, players.length, "tres-start-vote", "🎯 Empezar a adivinar", room) : { action: "tres-start-vote", label: "⏳ Esperando al primero", disabled: true }])
-      : nonHostNote("Cuando todos estén listos, el anfitrión empieza.");
+      : nonHostNote("Cuando todos estén listos, el anfitrión empieza."));
     return;
   }
 
@@ -2431,7 +2520,7 @@ function renderTres(w) {
 
   if (revealed) {
     const correct = votes.filter((v) => v.value === room.realIdx).length;
-    $("g-vote-area").innerHTML = `<div class="statement-list">${statements
+    paint($("g-vote-area"), `<div class="statement-list">${statements
       .map((s, i) => {
         const count = votes.filter((v) => v.value === i).length;
         return `<div class="statement-result ${i === room.realIdx ? "is-true" : "is-false"}">
@@ -2439,31 +2528,31 @@ function renderTres(w) {
           <span class="statement-meta">${i === room.realIdx ? "✓ VERDAD" : "✗ Mentira"} · ${count} ${count === 1 ? "voto" : "votos"}</span>
         </div>`;
       })
-      .join("")}</div>`;
-    $("g-results").innerHTML = `<div class="results-headline">${correct} de ${votes.length} adivinaron 🎯</div>`;
+      .join("")}</div>`);
+    paint($("g-results"), `<div class="results-headline">${correct} de ${votes.length} adivinaron 🎯</div>`);
   } else if (isMine) {
-    $("g-vote-area").innerHTML = `<div class="statement-list">${statements.map((s, i) => `<div class="statement-result"><strong>${"ABC"[i]}:</strong> ${escapeHtml(s)}</div>`).join("")}</div>`;
-    $("g-results").innerHTML = "";
+    paint($("g-vote-area"), `<div class="statement-list">${statements.map((s, i) => `<div class="statement-result"><strong>${"ABC"[i]}:</strong> ${escapeHtml(s)}</div>`).join("")}</div>`);
+    paint($("g-results"), "");
   } else if (myVote) {
-    $("g-vote-area").innerHTML = votedHtml(myVote);
-    $("g-results").innerHTML = "";
+    paint($("g-vote-area"), votedHtml(myVote));
+    paint($("g-results"), "");
   } else {
-    $("g-vote-area").innerHTML = voteButtonsHtml(
+    paint($("g-vote-area"), voteButtonsHtml(
       statements.map((s, i) => ({ value: i, label: `${"ABC"[i]}: ${s}`, html: `<span class="opt-letter">${"ABC"[i]}</span> ${escapeHtml(s)}`, cls: "option" }))
-    );
-    $("g-results").innerHTML = "";
+    ));
+    paint($("g-results"), "");
   }
   $("g-progress").textContent = revealed ? "" : `🗳️ ${votes.length} de ${voters.length} votaron`;
 
   const isLast = room.pos + 1 >= room.order.length;
   const everyoneVoted = voters.length === 0 || allDone(votes.length, voters.length);
-  $("game-host-bar").innerHTML = host
+  paint($("game-host-bar"), host
     ? hostButtons(
         revealed
           ? [{ action: "tres-next", label: isLast ? "Terminar ➔" : "Siguiente jugador ➔" }]
           : [revealOrNext(false, everyoneVoted, votes.length, voters.length, "tres-reveal", "🎉 Revelar la verdad")]
       )
-    : nonHostNote(revealed ? "Esperando al siguiente jugador..." : "El anfitrión revela la verdad cuando todos voten.");
+    : nonHostNote(revealed ? "Esperando al siguiente jugador..." : "El anfitrión revela la verdad cuando todos voten."));
 }
 
 async function submitTres() {
@@ -2583,14 +2672,14 @@ function renderDuo(w) {
   );
 
   $("g-progress").textContent = revealed ? "" : `🔐 ${answers.length} de ${players.length} respondieron`;
-  if (revealed) $("g-results").innerHTML = duoRevealHtml(answers, info);
+  if (revealed) paint($("g-results"), duoRevealHtml(answers, info));
 
-  $("game-host-bar").innerHTML = isHost()
+  paint($("game-host-bar"), isHost()
     ? hostButtons([
         revealOrNext(revealed, everyoneAnswered, answers.length, players.length, "duo-reveal", "👀 Revelar respuestas", "duo-next", "Siguiente pregunta ➔"),
         ...(revealed ? [] : [{ ...SKIP_BUTTON, action: "duo-next" }]),
       ])
-    : nonHostNote(revealed ? "El anfitrión pasa a la siguiente pregunta." : "El anfitrión revela las respuestas cuando todos respondan.");
+    : nonHostNote(revealed ? "El anfitrión pasa a la siguiente pregunta." : "El anfitrión revela las respuestas cuando todos respondan."));
 }
 
 async function submitDuo(presetAnswer) {
@@ -2755,9 +2844,9 @@ function renderPersona(w) {
       if (fresh && v.key === "carteles") refreshCartelChips(room);
     }
     const everyone = allDone(done, expected);
-    $("game-host-bar").innerHTML = host
+    paint($("game-host-bar"), host
       ? hostButtons([done ? waitingButton(everyone, done, expected, "persona-start-reveal", "▶️ Comenzar ronda", room) : { action: "persona-start-reveal", label: "⏳ Esperando al primero", disabled: true }])
-      : nonHostNote("Cuando todos finalicen, el anfitrión comienza la ronda.");
+      : nonHostNote("Cuando todos finalicen, el anfitrión comienza la ronda."));
     return;
   }
 
@@ -2782,18 +2871,18 @@ function renderPersona(w) {
      <div class="progress-line" id="g-progress"></div>`
   );
   const reveal = personaRevealHtml(w, { hostCanHide: host });
-  $("g-results").innerHTML = reveal.html;
+  paint($("g-results"), reveal.html);
   const isCards = v.key === "carteles";
   $("g-progress").textContent = isCards ? "" : `💬 ${reveal.shown} de ${reveal.total} mensajes`;
   const isLast = room.pos + 1 >= room.order.length;
   const moreMessages = !isCards && reveal.shown < reveal.total;
-  $("game-host-bar").innerHTML = host
+  paint($("game-host-bar"), host
     ? hostButtons([
         moreMessages
           ? { action: "persona-next-msg", label: `💬 Siguiente mensaje (${reveal.shown + 1} de ${reveal.total})`, cls: "btn-purple" }
           : { action: "persona-next-person", label: isLast ? "Terminar ➔" : "Siguiente persona ➔" },
       ])
-    : nonHostNote(moreMessages ? "El anfitrión va mostrando los mensajes uno por uno." : "Esperando a la siguiente persona...");
+    : nonHostNote(moreMessages ? "El anfitrión va mostrando los mensajes uno por uno." : "Esperando a la siguiente persona..."));
 }
 
 function handlePersonaClick(e) {
@@ -2908,8 +2997,8 @@ function renderMuro(w) {
     </div>
     <div class="wall-container" id="muro-notes-wall"></div>`
   );
-  $("muro-notes-wall").innerHTML = wallNotesHtml(w.muro);
-  $("game-host-bar").innerHTML = "";
+  paint($("muro-notes-wall"), wallNotesHtml(w.muro));
+  paint($("game-host-bar"), "");
 }
 
 async function postMuroNote() {
@@ -2940,18 +3029,19 @@ function renderEndPanel(w, title, restartAction) {
        ${turns ? `<p class="reveal-sub">${turns} ${turns === 1 ? "turno jugado" : "turnos jugados"} · ${activePlayers(w.players).length} personas</p>` : ""}
      </div>`
   );
-  $("game-host-bar").innerHTML = isHost()
+  paint($("game-host-bar"), isHost()
     ? hostButtons([
         { action: restartAction, label: "🔁 Otra ronda", cls: "btn-purple" },
         { action: "end-game", label: "Elegir otro juego", cls: "btn-secondary" },
       ])
-    : nonHostNote("Esperando al anfitrión...");
+    : nonHostNote("Esperando al anfitrión..."));
 }
 
 // ---------- Acciones del anfitrión ----------
 const HOST_ACTIONS = {
   "next-question": () => {
     const r = roomWatcher.room;
+    markPlayed(r);
     return hostUpdate({
       pos: (r.pos + 1) % r.deck.length,
       round: r.round + 1,
@@ -2989,7 +3079,10 @@ const HOST_ACTIONS = {
   },
 
   "open-rate": () => hostUpdate({ phase: "rate" }),
-  "show-summary": () => hostUpdate({ phase: "summary" }),
+  "show-summary": () => {
+    markPlayed(roomWatcher.room);
+    return hostUpdate({ phase: "summary" });
+  },
 
   "duo-reveal": () => {
     const w = roomWatcher;
@@ -3149,6 +3242,22 @@ function tvDisconnect() {
 
 // En la TV nunca se muestra quién escribió o votó algo, solo lo que ya es público en los celulares
 function renderTvRoom(w) {
+  const stage = { innerHTML: "" };
+  renderTvStage(w, stage);
+  const r = w.room;
+  const el = $("tv-live-results");
+  const key = r ? `${r.gameId}|${r.round}|${r.phase}|${r.pos}|${r.state}` : "";
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.classList.remove("settled");
+    el.innerHTML = "";
+    painted.delete(el);
+  }
+  paint(el, stage.innerHTML);
+}
+
+// Arma el contenido en "results" y renderTvRoom lo pinta solo si cambió
+function renderTvStage(w, results) {
   const room = w.room;
   if (!room) return;
   if (room.state === "expired") {
@@ -3159,12 +3268,10 @@ function renderTvRoom(w) {
   }
   const players = activePlayers(w.players);
   // En la sala de espera se ve quién está listo; durante la dinámica, quién ya participó
-  $("tv-players-list").innerHTML = room.state === "playing" && currentStep(room) ? playerStatusHtml(w) : playerChipsHtml(players, room.hostId, room.state === "playing" ? null : room);
+  paint($("tv-players-list"), room.state === "playing" && currentStep(room) ? playerStatusHtml(w) : playerChipsHtml(players, room.hostId, room.state === "playing" ? null : room));
   const status = $("tv-live-status");
   const headline = $("tv-main-headline");
   $("tv-room-live").classList.remove("lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6");
-  const results = $("tv-live-results");
-  results.innerHTML = "";
 
   if (room.state !== "playing") {
     status.textContent = `${players.length} ${players.length === 1 ? "jugador conectado" : "jugadores conectados"}`;
