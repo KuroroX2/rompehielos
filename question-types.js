@@ -8,7 +8,7 @@
 //
 // Una pregunta puede ser un texto o un objeto { t, fmt, lvl, tema, opts } (las del +18).
 
-import { localize } from "./locale.js?v=20261222182532";
+import { localize } from "./locale.js?v=20261222183032";
 
 const WORD = "[^\\p{L}]";
 const INTERROGATIVE = new RegExp(

@@ -1,11 +1,11 @@
 // app.js - Lógica principal de RompeHielos
-import { firebaseConfig } from "./firebase-config.js?v=20261222182532";
-import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261222182532";
-import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261222182532";
-import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261222182532";
-import { NIVELES_18, TEMAS_18, INOCENTES, CARRETE, armarNoche, esDelicada } from "./questions-18.js?v=20261222182532";
-import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261222182532";
-import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261222182532";
+import { firebaseConfig } from "./firebase-config.js?v=20261222183032";
+import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261222183032";
+import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261222183032";
+import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261222183032";
+import { NIVELES_18, TEMAS_18, INOCENTES, CARRETE, armarNoche, esDelicada } from "./questions-18.js?v=20261222183032";
+import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261222183032";
+import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261222183032";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -1189,7 +1189,7 @@ $("btn-lobby-tv-shortcut").addEventListener("click", () => {
 // ---------- Sala de espera ----------
 // Cada vuelta a la sala de espera tiene un id nuevo; un jugador está listo si marcó ese id.
 // "Listo" es solo un aviso para el anfitrión: puede empezar apenas haya 2 personas.
-// El anfitrión no marca listo (es quien empieza).
+// El anfitrión también marca listo: sin eso no puede empezar. A los demás puede no esperarlos.
 function lobbyKey(room) {
   return room?.lobbyId || "inicio";
 }
@@ -1202,7 +1202,7 @@ function playerChipsHtml(players, hostId, room = null) {
   const canKick = isHost();
   return players
     .map((p) => {
-      const readyMark = room && p.id !== hostId ? (isReady(p, room) ? " ✅" : " ⏳") : "";
+      const readyMark = room ? (isReady(p, room) ? " ✅" : " ⏳") : "";
       const kickable = canKick && p.id !== profile.playerId;
       return `<div class="player-chip ${p.id === hostId ? "is-host" : ""} ${kickable ? "kickable" : ""}" ${kickable ? `data-kick="${escapeAttr(p.id)}" data-kick-name="${escapeAttr(p.name)}" role="button" title="Tocar para expulsar"` : ""}>
         <span>${p.avatar || "👤"}</span><span>${escapeHtml(p.name)}</span>${p.id === hostId ? " 👑" : ""}${readyMark}
@@ -1213,9 +1213,9 @@ function playerChipsHtml(players, hostId, room = null) {
 
 function lobbyReadiness(w) {
   const active = activePlayers(w.players);
-  const guests = active.filter((p) => p.id !== w.room.hostId);
-  const readyCount = guests.filter((p) => isReady(p, w.room)).length;
-  return { active, guests, readyCount, canStart: active.length >= 2, allReady: active.length >= 2 && readyCount === guests.length };
+  const readyCount = active.filter((p) => isReady(p, w.room)).length;
+  const hostReady = active.some((p) => p.id === w.room.hostId && isReady(p, w.room));
+  return { active, readyCount, hostReady, canStart: active.length >= 2, allReady: active.length >= 2 && readyCount === active.length };
 }
 
 function genderCounts(players) {
@@ -1466,20 +1466,23 @@ function updateDynamicOptions() {
   $("single-gender-warning-box").hidden = !warning;
   $("lbl-single-gender-desc").textContent = warning;
 
-  // Se puede empezar con 2 personas; "listo" solo avisa quién está atento
-  const ready = roomWatcher?.room ? lobbyReadiness(roomWatcher) : { canStart: false, allReady: false, readyCount: 0, guests: [], active: [] };
+  // Se puede empezar con 2 personas y el anfitrión listo; el "listo" del resto solo avisa quién está atento
+  const ready = roomWatcher?.room ? lobbyReadiness(roomWatcher) : { canStart: false, allReady: false, hostReady: false, readyCount: 0, active: [] };
   const questionCount = usesQuestions ? setupQuestions(dyn).length : 1;
   const pairOk = !dyn.pair || ready.active.length === 2;
   const canStart = ready.canStart && questionCount > 0 && pairOk;
-  const pending = ready.guests.length - ready.readyCount;
+  const pending = ready.active.length - ready.readyCount;
   $("btn-start-dynamic").hidden = !canStart;
-  $("btn-start-dynamic").textContent = (ready.allReady ? "Empezar" : `Empezar igual (${ready.readyCount} de ${ready.guests.length} listos)`) +
-    (usesQuestions && !dyn.noche ? ` · ${questionCount} preguntas` : "");
+  // Mientras el anfitrión no esté listo, este mismo botón sirve para marcarlo
+  $("btn-start-dynamic").textContent = !ready.hostReady ? "✋ Estoy listo"
+    : (ready.allReady ? "Empezar" : `Empezar igual (${ready.readyCount} de ${ready.active.length} listos)`) +
+      (usesQuestions && !dyn.noche ? ` · ${questionCount} preguntas` : "");
   $("start-wait-msg").hidden = canStart && pending === 0;
   $("start-wait-msg").textContent =
     questionCount === 0 ? (isSpicy(dyn) ? "☝️ Marca al menos un nivel y un tema." : "☝️ Marca al menos un tipo de pregunta.")
     : ready.active.length < 2 ? "👥 Invita al menos a 1 persona más para empezar."
     : !pairOk ? "💞 Secretos en pareja se juega con exactamente 2 personas en la sala."
+    : !ready.hostReady ? `${ready.readyCount} de ${ready.active.length} listos. Marca que tú también lo estás para poder empezar.`
     : pending > 0 ? `⏳ ${pending === 1 ? "Falta 1 persona" : `Faltan ${pending} personas`} por marcar listo. Puedes esperar o empezar igual.`
     : "";
 }
@@ -1536,15 +1539,14 @@ function renderLobby(w) {
   $("lbl-host-indicator").textContent = host ? "👑 Eres el anfitrión" : `Anfitrión: ${hostPlayer?.name || "..."}`;
   $("host-lobby-actions").hidden = !host;
   $("non-host-wait-msg").hidden = host;
-  const { guests } = lobbyReadiness(w);
   const canPlay = active.length >= 2;
   $("lbl-host-lobby-hint").textContent = !canPlay
     ? "Invita al menos a 1 persona más para empezar."
-    : readyCount === guests.length ? "Tus invitados están listos: tú empiezas." : `${readyCount} de ${guests.length} ${guests.length === 1 ? "invitado listo" : "invitados listos"} (tú no te cuentas) · puedes empezar igual.`;
+    : readyCount === active.length ? "¡Todos listos!" : "Marca que estás listo y elige el juego.";
   $("setup-room-pill").textContent = `Sala ${w.code} · ${active.length} ${active.length === 1 ? "persona" : "personas"}`;
 
   $("lbl-ready-status").textContent =
-    (!canPlay ? "👥 Se necesitan al menos 2 personas" : `${readyCount} de ${guests.length} ${guests.length === 1 ? "invitado listo" : "invitados listos"}, sin contar al anfitrión`) +
+    (!canPlay ? "👥 Se necesitan al menos 2 personas" : `${readyCount} de ${active.length} listos`) +
     (host && active.length > 1 ? " · Toca a alguien para expulsarlo" : "");
 
   // Los invitados ven qué juego está preparando el anfitrión
@@ -1556,7 +1558,6 @@ function renderLobby(w) {
   const me = w.players.find((p) => p.id === profile.playerId);
   const imReady = me ? isReady(me, w.room) : false;
   const readyBtn = $("btn-toggle-ready");
-  readyBtn.hidden = host;
   readyBtn.innerHTML = imReady
     ? `<span class="ready-main">✅ ¡Estás listo!</span><span class="ready-sub">Toca para cancelar</span>`
     : `<span class="ready-main">✋ Toca aquí cuando estés listo</span>`;
@@ -1565,7 +1566,9 @@ function renderLobby(w) {
   if (host) updateDynamicOptions();
 }
 
-$("btn-toggle-ready").addEventListener("click", async () => {
+$("btn-toggle-ready").addEventListener("click", () => toggleReady());
+
+async function toggleReady() {
   const w = roomWatcher;
   if (!w?.room) return;
   const me = w.players.find((p) => p.id === profile.playerId);
@@ -1575,7 +1578,7 @@ $("btn-toggle-ready").addEventListener("click", async () => {
   } catch (err) {
     showToast("No se pudo actualizar: " + friendlyError(err), "❌");
   }
-});
+}
 
 function onRoomUpdate(w) {
   if (!w.room) return;
@@ -1680,7 +1683,17 @@ function pickSpeaker(players, exceptId) {
   return pick ? { id: pick.id, name: pick.name, avatar: pick.avatar || "👤" } : null;
 }
 
-$("btn-start-dynamic").addEventListener("click", () => startGame());
+// El botón pasa de "Estoy listo" a "Empezar": un doble toque no debe hacer las dos cosas
+let readyTapAt = -Infinity;
+$("btn-start-dynamic").addEventListener("click", () => {
+  if (!roomWatcher?.room || !isHost() || performance.now() - readyTapAt < 700) return;
+  if (lobbyReadiness(roomWatcher).hostReady) {
+    startGame();
+    return;
+  }
+  readyTapAt = performance.now();
+  toggleReady();
+});
 
 async function startGame() {
   const w = roomWatcher;
