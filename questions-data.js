@@ -88,7 +88,7 @@ export const DEFAULT_CATEGORIES = [
       "Si pudieras domesticar a cualquier animal salvaje del planeta para que sea tu mascota fiel, ¿cuál tendrías?",
       "¿Preferirías poder teletransportarte solo a lugares donde ya has estado o volar solo a 2 metros de altura del suelo?",
       "Si pudieras revivir a un solo músico o artista de la historia para un último recital exclusivo para ti y tus amigos, ¿a quién revives?",
-      "¿Preferirías tener un mapa mental perfecto que te guía a cualquier tesoro perdido o un detector infalible de mentiras?",
+      "¿Preferirías encontrar un tesoro enterrado o recibir un sueldo de por vida sin trabajar?",
       "Si se inventara una pastilla que elimina para siempre la necesidad de hacer ejercicio manteniendo tu cuerpo en forma óptima, ¿cuánto pagarías por ella?",
       "¿Preferirías pasar 5 años en la cárcel con lujos de hotel 5 estrellas o 1 año en una prisión común y corriente?",
       "Si pudieras elegir el día de la semana que dura 48 horas en vez de 24, ¿cuál alargarías?",
@@ -118,7 +118,7 @@ export const DEFAULT_CATEGORIES = [
       "Si tuvieras la oportunidad de viajar en el tiempo y hablar 10 minutos con tu yo de 10 años, ¿qué advertencia clave le darías?",
       "¿Preferirías vivir en un apocalipsis zombie o en una distopía controlada por robots de inteligencia artificial?",
       "Si te ofrecieran 100 millones de dólares pero tienes que mudarte solo a una choza en la Antártica por 3 años sin salir de allí, ¿firmas el contrato?",
-      "¿Preferirías que la gente siempre sepa cuándo estás diciendo la verdad o tener la capacidad de perdonar cualquier traición sin rencor?",
+      "¿Preferirías que todos noten cuando mientes o notar tú siempre cuando te mienten?",
       "Si pudieras cambiar una sola regla de la física en nuestro universo por 1 hora, ¿qué fenómeno alterarías para divertirte?"
     ]
   },

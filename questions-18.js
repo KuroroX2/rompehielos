@@ -462,7 +462,7 @@ const RAW = {
     [5, "exp", "Practicar la lluvia dorada (orinar a alguien o que te orinen)"],
     [5, "exp", "Practicar el fisting (meter la mano completa)"],
     [5, "gusto", "En la cama, ¿qué prefieres?", ["Sexo oral", "Penetración", "Un juego previo largo"]],
-    [5, "gusto", "Cuando él termina, ¿dónde prefieres?", ["Adentro, con condón", "Adentro, sin condón", "En la boca", "En el cuerpo", "En la cara"]],
+    [3, "gusto", "Apenas terminan, ¿qué haces?", ["Abrazar", "Dormirme al instante", "Ir directo al baño", "Buscar algo de comer", "Mirar el celular"]],
     [1, "gusto", "¿Qué te enamora más?", ["Una mirada", "Una sonrisa", "Una voz", "Un olor", "Unas manos"]],
     [2, "exp", "Contarle a mi pareja con quién he tenido sueños eróticos"],
     [2, "gusto", "¿Qué te prende más de otra persona?", ["Su seguridad", "Su voz", "Su olor", "Cómo me mira", "Su humor"]],
@@ -708,34 +708,122 @@ export function seParecen(a, b) {
   return comunes > 0 && comunes / Math.min(x.size, y.size) >= 0.6;
 }
 
-// Cada tramo termina en una bomba, pero su largo cambia para que nadie la vea venir.
-//   i = inocente, m = picante (niveles 1 a 3), b = bomba (muy explícita)
-const TRAMOS = ["ib", "mb", "iib", "mib", "imb", "mmib", "bb"];
+// Lo mejor de "Amigos y carrete", adaptado para que se vote. En la Noche +18 cuenta como inocente.
+export const CARRETE = [
+  ...[
+    "tiene más cara de que terminará siendo famoso/a o arrestado/a",
+    "tiene las peores historias de citas",
+    "maneja peor o es peor copiloto",
+    "sería el peor espía porque confiesa todo en 5 minutos",
+    "se haría amigo/a de los perros de la fiesta en vez de hablar con la gente",
+    "se gastaría una herencia millonaria en menos de 24 horas",
+    "moriría primero en una película de terror",
+    "se transforma más con dos tragos de más",
+    "sería el peor compañero o compañera de celda",
+    "tiene más cara de líder de secta",
+    "termina bailando arriba de la mesa a las 4 de la mañana",
+    "se pone más tacaño/a al dividir la cuenta",
+    "tiene el gusto musical más vergonzoso",
+    "ronca tan fuerte que no deja dormir a nadie",
+    "se hace rogar para salir y después se va último/a",
+    "se agarraría a combos en una disco",
+    "miente mejor cuando la cosa se pone difícil",
+    "se busca los síntomas en Google y ya se siente morir",
+    "serviría de comida si quedamos atrapados en una isla desierta",
+  ].map((t) => ({ t: `¿Quién crees que ${t}?`, fmt: "quien", lvl: 0, tema: "carrete" })),
+  ...[
+    "Mandar un mensaje al chat equivocado y querer desaparecer",
+    "Caerme de forma ridícula en plena calle",
+    "Quedarme dormido/a en un lugar insólito (paradero, baño, disco)",
+    "Escaparme de una cita por el baño del local",
+    "Llorar con copete por una tontera absoluta",
+    "Casi terminar preso/a o arrancando de la policía",
+    "Colarme en una fiesta sin invitación",
+    "Romper algo caro en una casa ajena y hacerme el desentendido",
+    "Vomitar por la ventana de un auto en movimiento",
+    "Irme de un restaurante sin pagar la cuenta",
+    "Quedarme encerrado/a en un baño y tener que pedir auxilio",
+    "Usar el cepillo de dientes de otra persona sin decirle",
+    "Quedarme sin papel higiénico en una casa ajena y tener que improvisar",
+    "Comprar algo por internet con copete y no acordarme hasta que llegó",
+    "Andar todo el día con la ropa al revés sin darme cuenta",
+    "Fingir que estaba enfermo/a para no ir a un cumpleaños",
+    "Esconderme en el supermercado para no saludar a alguien",
+    "Comerme la comida de otra persona y negarlo todo",
+    "Romperme un hueso haciendo una estupidez",
+    "Caerme a una piscina con ropa y celular",
+  ].map((t) => ({ t, fmt: "conf", lvl: 0, tema: "carrete" })),
+];
+
+// ---------- "Hay parejas o colegas" ----------
+// Quita lo que puede armar un problema real: votos sexuales sobre los presentes, infidelidades,
+// ex, celos, tríos y trabajo. Lo demás se queda, aunque sea explícito.
+const DELICADO = /(^|[^\p{L}])(ex|exes|exparejas?|infiel\p{L}*|infidel\p{L}*|amantes?|celos[oa]?s?|jefe|jefa|profesora?|colegas?|trabajo|teletrabajo|oficina|reunión|casada|mi crush|crush secreto|comprometedor|terminé con mi pareja|con quién he tenido|dos personas distintas|dos personas al mismo tiempo|tríos?|swinger|intercambiar pareja|este grupo|esta sala|amigos? con derechos|(teniendo|tenía|estando en) pareja|(la )?pareja de un amigo|polola de un amigo|otra persona|esconder con quién|sin que lo supieran|más de \d+ personas|dos citas|nombre equivocado)(?=[^\p{L}]|$)/iu;
+
+export function esDelicada(q) {
+  const t = typeof q === "string" ? q : q.t;
+  if (DELICADO.test(t)) return true;
+  return q.tema === "secretos" || (q.fmt === "quien" && q.lvl === 6);
+}
+
+// ---------- Orden de la Noche +18 ----------
+//   i = inocente, m = picante, b = bomba (muy explícita)
+// Todo tramo parte con una inocente: así nunca hay más de 2 bombas seguidas ni más de 3
+// preguntas subidas de tono sin un respiro, y tampoco se adivina cuándo viene la próxima.
+const TRAMOS = ["ib", "imb", "iib", "ibm", "ibb", "immb"];
+
+// Turnos dentro de cada tipo. Mandan los formatos que más hacen reír: votar por alguien
+// y "Me ha pasado"; el catálogo de prácticas ("Lo he hecho") aparece de vez en cuando.
+const TURNOS = {
+  i: ["carrete", "clasica"],
+  m: ["conf", "quien", "conf", "otra"],
+  b: ["quien", "conf", "quien", "conf", "quien", "otra"],
+};
+
+const esInocente = (q) => q.lvl === 0;
+// También son bombas las vergüenzas del nivel 3 (que te pillen, que suene el vibrador...)
+const esBomba = (q) => !!q.bomba || q.lvl === 4 || q.lvl === 5 ||
+  (q.lvl === 3 && q.fmt === "conf" && (q.tema === "verguenza" || q.tema === "juguetes"));
+const tipoDe = (q) => (esInocente(q) ? "i" : esBomba(q) ? "b" : "m");
+const turnoDe = (q) => {
+  if (esInocente(q)) return q.tema === "carrete" ? "carrete" : "clasica";
+  return q.fmt === "quien" || q.fmt === "conf" ? q.fmt : "otra";
+};
 
 export function armarNoche(pool, { shuffle, yaSalio = () => false, inocentes = [], largo = 60 }) {
-  const mezclar = (list) => {
-    const l = shuffle(list);
-    return [...l.filter((q) => !yaSalio(q)), ...l.filter(yaSalio)];
-  };
-  const esBomba = (q) => q.bomba || q.lvl === 4 || q.lvl === 5;
-  // Las bombas que apuntan a alguien de la sala son las que más hacen reír: van intercaladas
-  const directas = mezclar(pool.filter((q) => q.bomba));
-  const otras = mezclar(pool.filter((q) => esBomba(q) && !q.bomba));
-  const bombas = [];
-  while (directas.length || otras.length) {
-    if (directas.length) bombas.push(directas.shift());
-    if (otras.length) bombas.push(otras.shift());
-  }
-  const mazos = { i: mezclar([...INOCENTES, ...inocentes]), m: mezclar(pool.filter((q) => !esBomba(q))), b: bombas };
+  const libres = shuffle([...INOCENTES, ...CARRETE, ...inocentes, ...pool])
+    .map((q) => ({ q, tipo: tipoDe(q), turno: turnoDe(q), vista: yaSalio(q) ? 1 : 0 }));
   const deck = [];
+  const usos = {};
+  const vuelta = { i: 0, m: 0, b: 0 };
+  // Los temas se reparten parejo; los momentos vergonzosos pueden salir el doble
+  const carga = (q) => (usos[q.tema] || 0) / (q.tema === "verguenza" ? 2 : 1);
+
+  function elegir(tipo) {
+    const turno = TURNOS[tipo][vuelta[tipo]++ % TURNOS[tipo].length];
+    const anterior = deck[deck.length - 1];
+    let mejor = null;
+    for (const c of libres) {
+      if (c.tipo !== tipo) continue;
+      const repiteTema = tipo !== "i" && anterior?.tema === c.q.tema ? 1 : 0;
+      // De más a menos importante: no repetir tema, no repetir pregunta, respetar el turno, repartir temas
+      const nota = [repiteTema, c.vista, c.turno === turno ? 0 : c.turno === "otra" ? 2 : 1, tipo === "i" ? 0 : carga(c.q)];
+      const k = mejor ? nota.findIndex((n, j) => n !== mejor.nota[j]) : 0;
+      const gana = !mejor || (k >= 0 && nota[k] < mejor.nota[k]);
+      // Comparar textos es lo lento: solo se revisa la que va ganando
+      if (gana && !deck.some((d) => seParecen(d.t, c.q.t))) mejor = { c, nota };
+    }
+    if (!mejor) return false;
+    libres.splice(libres.indexOf(mejor.c), 1);
+    usos[mejor.c.q.tema] = (usos[mejor.c.q.tema] || 0) + 1;
+    deck.push(mejor.c.q);
+    return true;
+  }
+
+  // Parte suave, para que la primera bomba sorprenda. Si falta un tipo, se corta antes que romper el orden.
   let tramo = "iib";
   while (deck.length < largo) {
-    for (const tipo of tramo) {
-      const mazo = mazos[tipo];
-      const n = mazo.findIndex((q) => !deck.some((d) => seParecen(d.t, q.t)));
-      if (n >= 0) deck.push(mazo.splice(n, 1)[0]);
-    }
-    if (!mazos.b.length || !mazos.m.length) break;
+    for (const tipo of tramo) if (!elegir(tipo)) return deck.slice(0, largo);
     tramo = shuffle(TRAMOS)[0];
   }
   return deck.slice(0, largo);

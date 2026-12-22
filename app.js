@@ -3,7 +3,7 @@ import { firebaseConfig } from "./firebase-config.js?v=20261222172934";
 import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261222172934";
 import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261222172934";
 import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261222172934";
-import { NIVELES_18, TEMAS_18, INOCENTES, armarNoche } from "./questions-18.js?v=20261222172934";
+import { NIVELES_18, TEMAS_18, INOCENTES, CARRETE, armarNoche, esDelicada } from "./questions-18.js?v=20261222172934";
 import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261222172934";
 import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261222172934";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
@@ -1232,6 +1232,7 @@ const setup = {
   variant: PERSONA_VARIANTS[0].key,
   revealGender: true,
   revealAuthor: false,
+  cuidado: false, // "Hay parejas o colegas": saca las preguntas delicadas del +18
 };
 
 // Mazos que se juegan por niveles y temas (en vez de por tipo de pregunta)
@@ -1273,8 +1274,16 @@ function resetLeveledSetup(dyn) {
   setup.temas = new Set(deck.temas.map((t) => t.tema));
 }
 
+// Juegos +18 de grupo: pueden quitar las preguntas delicadas si hay parejas o colegas
+function puedeCuidar(dyn) {
+  return dyn.category === "secretos_intimos" && !dyn.pair;
+}
+
 // Preguntas disponibles para una dinámica (null si la dinámica no usa el banco de preguntas)
 function dynamicPool(dyn) {
+  if (puedeCuidar(dyn) && setup.cuidado) {
+    return { questions: getCategory(dyn.category).preguntas.filter((q) => !esDelicada(q)), category: dyn.category };
+  }
   if (dyn.mode === "preguntas") return { questions: getCategory(dyn.category).preguntas, category: dyn.category };
   if (dyn.mode === "duo" && dyn.category) return { questions: getCategory(dyn.category).preguntas, category: dyn.category };
   if (dyn.mode === "duo") return { questions: [...getCategory("citas_nivel1").preguntas, ...getCategory("dilemas_absurdos").preguntas], category: "" };
@@ -1284,7 +1293,7 @@ function dynamicPool(dyn) {
 function setupQuestions(dyn) {
   const pool = dynamicPool(dyn);
   if (!pool) return [];
-  if (dyn.noche) return [...pool.questions, ...INOCENTES];
+  if (dyn.noche) return [...pool.questions, ...INOCENTES, ...CARRETE];
   if (isSpicy(dyn)) {
     const allowed = new Set(levelsFor(dyn).map((n) => n.lvl));
     return pool.questions.filter((q) => allowed.has(q.lvl) && setup.levels.has(q.lvl) && setup.temas.has(q.tema));
@@ -1378,6 +1387,9 @@ function renderHostStep() {
 
   // Opciones extra, con el mismo estilo de casilla
   const options = [];
+  if (puedeCuidar(dyn)) {
+    options.push(toggleRowHtml({ attr: "opt", value: "cuidado", on: setup.cuidado, icon: "🤝", title: "Hay parejas o colegas en la sala", desc: "Quita infidelidades, ex, celos, tríos, trabajo y los votos sexuales sobre los presentes." }));
+  }
   if (dyn.gender) {
     options.push(toggleRowHtml({ attr: "opt", value: "revealGender", on: setup.revealGender, icon: "🚻", title: "Resultados por género", desc: setup.revealGender ? genderPreviewText(players) : "Solo se verá el total del grupo." }));
   }
@@ -1403,11 +1415,13 @@ function updateDynamicOptions() {
     }
   }
   if (dyn.noche) {
-    warning = "Incluye preguntas muy explícitas sobre la gente de esta sala. Juéguenlo solo si todos están de acuerdo.";
+    warning = setup.cuidado
+      ? "Sigue teniendo preguntas muy explícitas, pero ninguna apunta a alguien de la sala. Juéguenlo solo si todos están de acuerdo."
+      : "Incluye preguntas muy explícitas sobre la gente de esta sala. Juéguenlo solo si todos están de acuerdo.";
   } else if (dyn.category === "secretos_intimos" && (setup.levels.has(4) || setup.levels.has(5))) {
     warning = "Los niveles 4 y 5 son muy explícitos: no se recomiendan en contextos de trabajo.";
   }
-  if (dyn.category === "secretos_intimos" && !dyn.noche && !dyn.pair && setup.levels.has(6)) {
+  if (dyn.category === "secretos_intimos" && !dyn.noche && !dyn.pair && !setup.cuidado && setup.levels.has(6)) {
     warning = (warning ? warning + " " : "") + "El nivel 6 pregunta por la gente de esta sala: ojo si hay parejas o ex en el grupo.";
   }
   if (dyn.pair && players.length !== 2) {
@@ -1605,7 +1619,8 @@ function filteredDeck(dyn) {
   if (dyn.noche) return armarNoche(dynamicPool(dyn).questions, {
     shuffle: shuffleArray,
     yaSalio,
-    inocentes: getCategory("quien_es_mas_probable").preguntas.map((q) => ({ t: questionText(q), fmt: "quien", lvl: 0, tema: "inocente" })),
+    inocentes: getCategory("quien_es_mas_probable").preguntas.map((q) => ({ t: questionText(q), fmt: "quien", lvl: 0, tema: "inocente" }))
+      .filter((q) => !setup.cuidado || !esDelicada(q)),
   });
   const deck = shuffleArray(setupQuestions(dyn));
   return [...deck.filter((q) => !yaSalio(q)), ...deck.filter(yaSalio)];
