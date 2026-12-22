@@ -1,11 +1,11 @@
 // app.js - Lógica principal de RompeHielos
-import { firebaseConfig } from "./firebase-config.js?v=20261222172934";
-import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261222172934";
-import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261222172934";
-import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261222172934";
-import { NIVELES_18, TEMAS_18, INOCENTES, CARRETE, armarNoche, esDelicada } from "./questions-18.js?v=20261222172934";
-import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261222172934";
-import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261222172934";
+import { firebaseConfig } from "./firebase-config.js?v=20261222182532";
+import { DEFAULT_CATEGORIES } from "./questions-data.js?v=20261222182532";
+import { classifyGroupQuestion, isChoiceQuestion, questionText, questionId, EXPERIENCE_OPTIONS, FORMAT_LABELS } from "./question-types.js?v=20261222182532";
+import { NIVELES_TRABAJO, TEMAS_TRABAJO } from "./questions-trabajo.js?v=20261222182532";
+import { NIVELES_18, TEMAS_18, INOCENTES, CARRETE, armarNoche, esDelicada } from "./questions-18.js?v=20261222182532";
+import { IS_CHILE, tr, localize, localizeStaticDom, setRegion } from "./locale.js?v=20261222182532";
+import { PERSONA_VARIANTS, CARTELES, PROFESIONES } from "./persona-data.js?v=20261222182532";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
@@ -116,6 +116,14 @@ function shuffleArray(array) {
   return arr;
 }
 
+// Avatar inicial al azar, para que no todos partan iguales. Queda guardado por si recarga.
+function randomAvatar() {
+  const all = [...document.querySelectorAll(".avatar-opt")].map((o) => o.dataset.avatar);
+  const avatar = all[Math.floor(Math.random() * all.length)] || "🦊";
+  store("local", "rh_player_avatar", avatar);
+  return avatar;
+}
+
 function randomId(len = 10) {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
   let out = "";
@@ -146,7 +154,29 @@ function paint(el, html) {
 
 function switchView(viewId) {
   document.querySelectorAll(".view-screen").forEach((el) => el.classList.toggle("active", el.id === viewId));
+  document.body.classList.toggle("in-game", viewId === "view-game"); // sin enlaces del pie durante la partida
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// Pregunta de confirmación propia: el confirm() del navegador no aparece en algunas apps
+// (por ejemplo, al abrir el enlace dentro de Instagram) y ahí el botón parecía no hacer nada.
+function askConfirm(text, yesLabel = "Sí") {
+  return new Promise((resolve) => {
+    const modal = $("modal-confirm");
+    const finish = (answer) => {
+      modal.classList.remove("active");
+      $("btn-confirm-yes").onclick = $("btn-confirm-no").onclick = modal.onclick = modal.onkeydown = null;
+      resolve(answer);
+    };
+    $("lbl-confirm-text").textContent = text;
+    $("btn-confirm-yes").textContent = yesLabel;
+    $("btn-confirm-yes").onclick = () => finish(true);
+    $("btn-confirm-no").onclick = () => finish(false);
+    modal.onclick = (e) => { if (e.target === modal) finish(false); };
+    modal.onkeydown = (e) => { if (e.key === "Escape") finish(false); };
+    modal.classList.add("active");
+    $("btn-confirm-no").focus();
+  });
 }
 
 function activeViewId() {
@@ -498,7 +528,7 @@ function getDynamic(key) {
 const profile = {
   playerId: load("session", "rh_player_id") || load("local", "rh_player_id") || "p_" + randomId(10),
   name: load("local", "rh_player_name") || "",
-  avatar: load("local", "rh_player_avatar") || "🦊",
+  avatar: load("local", "rh_player_avatar") || randomAvatar(),
   gender: load("local", "rh_player_gender") || "hombre",
 };
 store("session", "rh_player_id", profile.playerId);
@@ -523,10 +553,10 @@ function awayPlayers(players) {
   return players.filter((p) => !active.has(p.id) && newest - p.lastSeen < AWAY_MS);
 }
 
-function awayChipsHtml(players) {
+function awayChipsHtml(players, canKick = isHost()) {
   return awayPlayers(players)
     .map((p) => {
-      const kick = isHost() ? `data-kick="${escapeAttr(p.id)}" data-kick-name="${escapeAttr(p.name)}" role="button"` : "";
+      const kick = canKick ? `data-kick="${escapeAttr(p.id)}" data-kick-name="${escapeAttr(p.name)}" role="button"` : "";
       return `<span class="status-chip is-away ${kick ? "kickable" : ""}" ${kick}>💤 ${escapeHtml(p.name)} (ausente)</span>`;
     })
     .join("");
@@ -1011,6 +1041,7 @@ async function removePlayer({ ban }) {
   const w = roomWatcher;
   const target = playerActionTarget;
   closePlayerActions();
+  kickMode = false;
   if (!w || !target || !isHost()) return;
   try {
     const fields = {};
@@ -1025,6 +1056,11 @@ async function removePlayer({ ban }) {
 }
 
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-kick-mode]")) {
+    kickMode = !kickMode;
+    if (roomWatcher) renderGame(roomWatcher);
+    return;
+  }
   const chip = e.target.closest("[data-kick]");
   if (chip) openPlayerActions(chip.dataset.kick, chip.dataset.kickName);
 });
@@ -1103,7 +1139,7 @@ function resetRoomUi() {
 }
 
 $("btn-leave-room").addEventListener("click", () => {
-  if (confirm("¿Salir de la sala?")) leaveRoom();
+  askConfirm("¿Salir de la sala?", "Salir").then((yes) => yes && leaveRoom());
 });
 
 // ---------- Compartir ----------
@@ -1191,15 +1227,15 @@ function genderCounts(players) {
 // Géneros cuyo desglose se puede mostrar sin delatar a nadie (3 o más personas)
 const MIN_GENDER_GROUP = 3;
 const GENDER_GROUPS = [
-  { key: "hombre", plural: "hombres", label: "👨 Hombres", color: "var(--cyan)" },
-  { key: "mujer", plural: "mujeres", label: "👩 Mujeres", color: "var(--pink)" },
-  { key: "otro", plural: "otros", label: "🌈 Otros", color: "var(--purple)" },
+  { key: "hombre", singular: "hombre", plural: "hombres", label: "👨 Hombres", color: "var(--cyan)" },
+  { key: "mujer", singular: "mujer", plural: "mujeres", label: "👩 Mujeres", color: "var(--pink)" },
+  { key: "otro", singular: "otro", plural: "otros", label: "🌈 Otros", color: "var(--purple)" },
 ];
 
 function genderPreviewText(players) {
   const counts = genderCounts(players);
   const shown = GENDER_GROUPS.filter((g) => counts[g.key] >= MIN_GENDER_GROUP).map((g) => g.plural);
-  const summary = GENDER_GROUPS.filter((g) => counts[g.key] > 0).map((g) => `${counts[g.key]} ${g.plural}`).join(", ");
+  const summary = GENDER_GROUPS.filter((g) => counts[g.key] > 0).map((g) => `${counts[g.key]} ${counts[g.key] === 1 ? g.singular : g.plural}`).join(", ");
   if (shown.length === 0) return `Hay ${summary || "0 jugadores"}: ningún género llega a 3 personas, así que solo se verá el total.`;
   return `Hay ${summary}: se mostrará el desglose de ${shown.join(" y ")}. Los grupos con menos de 3 se ocultan para no delatar a nadie.`;
 }
@@ -1504,11 +1540,11 @@ function renderLobby(w) {
   const canPlay = active.length >= 2;
   $("lbl-host-lobby-hint").textContent = !canPlay
     ? "Invita al menos a 1 persona más para empezar."
-    : readyCount === guests.length ? "Todos listos." : `${readyCount} de ${guests.length} listos · puedes empezar igual.`;
+    : readyCount === guests.length ? "Tus invitados están listos: tú empiezas." : `${readyCount} de ${guests.length} ${guests.length === 1 ? "invitado listo" : "invitados listos"} (tú no te cuentas) · puedes empezar igual.`;
   $("setup-room-pill").textContent = `Sala ${w.code} · ${active.length} ${active.length === 1 ? "persona" : "personas"}`;
 
   $("lbl-ready-status").textContent =
-    (!canPlay ? "👥 Se necesitan al menos 2 personas" : `${readyCount} de ${guests.length} listos`) +
+    (!canPlay ? "👥 Se necesitan al menos 2 personas" : `${readyCount} de ${guests.length} ${guests.length === 1 ? "invitado listo" : "invitados listos"}, sin contar al anfitrión`) +
     (host && active.length > 1 ? " · Toca a alguien para expulsarlo" : "");
 
   // Los invitados ven qué juego está preparando el anfitrión
@@ -1922,17 +1958,24 @@ function summaryHtml(highlights, revealed) {
   const pct = (h) => Math.round((h.n / h.of) * 100);
   const binary = highlights.filter((h) => h.k === "yes" || h.k === "exp");
   const spicy = (h) => h.c === "secretos_intimos";
+  // Cada pregunta aparece en una sola tarjeta
+  const used = new Set();
+  const take = (h) => { if (h) used.add(h.t); return h; };
+  const free = (h) => !used.has(h.t);
 
-  const topYes = binary.filter((h) => h.n > 0 && h.n < h.of).sort((x, y) => y.n / y.of - x.n / x.of)[0];
-  if (topYes) items.push({ icon: spicy(topYes) ? "🙊" : "🙋", title: spicy(topYes) ? "Lo más confesado" : "El sí más fuerte", body: `${pct(topYes)}% dijo que sí`, quote: topYes.t });
+  const topYes = take(binary.filter((h) => h.n > 0 && h.n < h.of).sort((x, y) => y.n / y.of - x.n / x.of)[0]);
+  if (topYes) items.push({ icon: spicy(topYes) ? "🙊" : "🙋", title: spicy(topYes) ? "Lo más confesado" : "El sí más fuerte", body: topYes.k === "exp" ? `${pct(topYes)}% lo ha hecho` : `${pct(topYes)}% dijo que sí`, quote: topYes.t });
 
-  const split = binary.filter((h) => h.of >= 2 && h !== topYes).sort((x, y) => Math.abs(x.n / x.of - 0.5) - Math.abs(y.n / y.of - 0.5))[0];
-  if (split && Math.abs(split.n / split.of - 0.5) <= 0.2) items.push({ icon: "⚖️", title: "La que más dividió al grupo", body: `${split.n} sí · ${split.of - split.n} no`, quote: split.t });
+  const split = take(binary.filter((h) => h.of >= 2 && free(h) && Math.abs(h.n / h.of - 0.5) <= 0.2).sort((x, y) => Math.abs(x.n / x.of - 0.5) - Math.abs(y.n / y.of - 0.5))[0]);
+  if (split) items.push({ icon: "⚖️", title: "La que más dividió al grupo", body: `${split.n} sí · ${split.of - split.n} no`, quote: split.t });
 
-  const unanimous = binary.find((h) => h.of >= 2 && (h.n === h.of || h.n === 0));
-  if (unanimous) items.push({ icon: "🤝", title: "En lo que todos coincidieron", body: unanimous.n === unanimous.of ? "Todos dijeron que sí" : "Nadie dijo que sí", quote: unanimous.t });
+  // "Nadie lo ha hecho" no es coincidir si a alguien le dan ganas: esa va en "Lo que más ganas da"
+  const unanimous = take(binary.find((h) => h.of >= 2 && free(h) && (h.n === h.of || (h.n === 0 && !h.want))));
+  if (unanimous) items.push({ icon: "🤝", title: "En lo que todos coincidieron", body: unanimous.k === "exp"
+    ? (unanimous.n ? "Todos lo han hecho" : "Nadie lo ha hecho ni le interesa")
+    : (unanimous.n ? "Todos dijeron que sí" : "Nadie dijo que sí"), quote: unanimous.t });
 
-  const wanted = highlights.filter((h) => h.k === "exp" && h.want > 0).sort((x, y) => y.want / y.of - x.want / x.of)[0];
+  const wanted = highlights.filter((h) => h.k === "exp" && h.want > 0 && free(h)).sort((x, y) => y.want / y.of - x.want / x.of)[0];
   if (wanted) items.push({ icon: "😏", title: "Lo que más ganas da", body: `${wanted.want} de ${wanted.of} ${wanted.want === 1 ? "tiene" : "tienen"} ganas`, quote: wanted.t });
 
   const counts = new Map();
@@ -1957,6 +2000,7 @@ function summaryHtml(highlights, revealed) {
     </div>`;
 }
 
+// El botón principal va siempre a la izquierda y el chico a la derecha, igual que al votar.
 // Después de cada resultado el anfitrión puede seguir o cerrar con el resumen; cada 10 preguntas
 // el resumen pasa a ser la opción destacada, para que la partida tenga un final.
 const ROUND_SIZE = 10;
@@ -1966,8 +2010,8 @@ function resultsHostButtons(room) {
   if (revealed < 2) return [{ action: "next-question", label: "Siguiente pregunta" }];
   const milestone = revealed % ROUND_SIZE === 0;
   return milestone
-    ? [{ action: "show-summary", label: `Ver resumen (${revealed} preguntas)`, cls: "btn-purple" }, { action: "next-question", label: "Seguir jugando", cls: "btn-secondary" }]
-    : [{ action: "next-question", label: "Siguiente pregunta" }, { action: "show-summary", label: "Terminar y ver resumen", cls: "btn-secondary" }];
+    ? [{ action: "show-summary", label: `Ver resumen (${revealed} preguntas)`, cls: "btn-purple" }, { action: "next-question", label: "Seguir", cls: "btn-secondary btn-skip" }]
+    : [{ action: "next-question", label: "Siguiente pregunta" }, { action: "show-summary", label: "Resumen", cls: "btn-secondary btn-skip" }];
 }
 
 function voteButtonsHtml(buttons) {
@@ -1996,6 +2040,80 @@ function nonHostNote(text) {
   return `<p class="muted-small center">${text}</p>`;
 }
 
+// ---------- Toques accidentales ----------
+// Si la pantalla acaba de cambiar, el dedo iba a otro botón: se ignoran los toques un instante.
+const FRESH_MS = 650;
+let screenKey = null;
+let screenSince = 0;
+
+function justChanged() {
+  return performance.now() - screenSince < FRESH_MS;
+}
+
+function noteScreenChange(room) {
+  const key = phaseKey(room);
+  if (key === screenKey) return;
+  screenKey = key;
+  screenSince = performance.now();
+  kickMode = false;
+  const panel = $("game-panel");
+  panel.classList.add("is-fresh");
+  setTimeout(() => { if (screenKey === key) panel.classList.remove("is-fresh"); }, FRESH_MS);
+  requestAnimationFrame(() => showWholeScreen(room));
+}
+
+// Cada pregunta parte desde arriba; al mostrar resultados se baja lo justo para que
+// la barra de botones no tape la última fila (sin esconder el titular).
+function showWholeScreen(room) {
+  if (activeViewId() !== "view-game") return;
+  const results = $("g-results");
+  if (!["results", "reveal"].includes(room.phase) || !results?.offsetHeight) {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  const box = results.getBoundingClientRect();
+  const bar = $("game-host-bar").offsetHeight;
+  const hiddenPart = box.bottom + bar + 8 - window.innerHeight;
+  const headerEnd = document.querySelector(".app-header, header")?.getBoundingClientRect().bottom || 0;
+  if (hiddenPart > 0) window.scrollBy({ top: Math.min(hiddenPart, box.top - headerEnd - 8), behavior: "smooth" });
+}
+
+// ---------- A quién se espera ----------
+function hostName(w) {
+  return escapeHtml(w.players.find((p) => p.id === w.room.hostId)?.name || "el anfitrión");
+}
+
+function pendingPlayers(w) {
+  const step = currentStep(w.room);
+  if (!step) return [];
+  const joined = w.room.mode === "persona" ? new Set((w.room.participants || []).map((p) => p.id)) : null;
+  return activePlayers(w.players).filter((p) => p.id !== step.exceptId && p.doneFor !== step.key && (!joined || joined.has(p.id)));
+}
+
+// "Esperando a Nacho y Vale" o, si ya están todos, "Falta que Camila muestre los resultados"
+function waitNote(w, hostAction) {
+  const pending = pendingPlayers(w);
+  const others = pending.filter((p) => p.id !== profile.playerId).map((p) => escapeHtml(p.name));
+  if (pending.length === 0) return nonHostNote(`Ya están todos. Falta que <strong>${hostName(w)}</strong> ${hostAction}.`);
+  if (others.length === 0) return nonHostNote("Solo faltas tú 👀");
+  const names = others.length > 3
+    ? `${others.slice(0, 2).join(", ")} y ${others.length - 2} más`
+    : others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} y ${others[others.length - 1]}`;
+  return nonHostNote(pending.length > others.length ? `Faltan tú y ${names}.` : `Esperando a <strong>${names}</strong>…`);
+}
+
+function hostTurnNote(w, hostAction) {
+  return nonHostNote(`Falta que <strong>${hostName(w)}</strong> ${hostAction}.`);
+}
+
+// Al recargar, los votos llegan unos segundos después que la lista de quién ya votó:
+// se muestra el número mayor para no decir "0 de 3" con todos marcados.
+function doneCountShown(w, count, expected) {
+  const step = currentStep(w.room);
+  const marked = step ? activePlayers(w.players).filter((p) => p.id !== step.exceptId && p.doneFor === step.key).length : 0;
+  return Math.max(count, Math.min(marked, expected));
+}
+
 // ---------- Render principal ----------
 function renderGame(w) {
   const room = w.room;
@@ -2003,10 +2121,11 @@ function renderGame(w) {
   const dyn = getDynamic(room.dynamicKey);
   $("game-mode-pill").textContent = `${dyn.icon} ${dyn.title}`;
   $("btn-game-back").textContent = isHost() ? "← Terminar" : "← Salir";
+  noteScreenChange(room);
 
   const renderers = { preguntas: renderPreguntas, confesiones: renderConfesiones, tres: renderTres, duo: renderDuo, muro: renderMuro, persona: renderPersona };
   renderers[room.mode]?.(w);
-  paint($("game-player-status"), playerStatusHtml(w));
+  paint($("game-player-status"), playerStatusHtml(w, { canKick: true }));
 }
 
 // ---------- Estados por jugador ("Juan votó", "Vale envió") ----------
@@ -2032,19 +2151,27 @@ function currentStep(room) {
   return null;
 }
 
-function playerStatusHtml(w) {
+// Durante el juego los nombres son solo informativos. Para sacar a alguien, el anfitrión toca
+// "Sacar a alguien" y recién ahí se pueden tocar (se apaga al cambiar de pantalla).
+let kickMode = false;
+
+function playerStatusHtml(w, { canKick = false } = {}) {
   const step = currentStep(w.room);
   if (!step) return "";
   const players = activePlayers(w.players);
+  const kicking = canKick && kickMode && isHost();
   const chips = players
     .map((p) => {
-      const kick = isHost() && p.id !== profile.playerId ? `data-kick="${escapeAttr(p.id)}" data-kick-name="${escapeAttr(p.name)}" role="button" title="Tocar para expulsar"` : "";
+      const kick = kicking && p.id !== profile.playerId ? `data-kick="${escapeAttr(p.id)}" data-kick-name="${escapeAttr(p.name)}" role="button" title="Tocar para expulsar"` : "";
       if (p.id === step.exceptId) return `<span class="status-chip is-turn ${kick ? "kickable" : ""}" ${kick}>🎭 ${escapeHtml(p.name)} (su turno)</span>`;
       const done = p.doneFor === step.key;
       return `<span class="status-chip ${done ? "is-done" : ""} ${kick ? "kickable" : ""}" ${kick}>${done ? "✅" : "⏳"} ${escapeHtml(p.name)}${done ? ` ${step.verb}` : ""}</span>`;
     })
     .join("");
-  return `<div class="status-chips">${chips}${awayChipsHtml(w.players)}</div>`;
+  const toggle = canKick && isHost() && w.players.length > 1
+    ? `<button type="button" class="kick-toggle" data-kick-mode>${kickMode ? "Toca un nombre para sacarlo · Cancelar" : "Sacar a alguien"}</button>`
+    : "";
+  return `<div class="status-chips">${chips}${awayChipsHtml(w.players, kicking)}</div>${toggle}`;
 }
 
 function markStepDone() {
@@ -2083,12 +2210,12 @@ function renderPreguntas(w) {
           { action: "next-question", label: "Seguir jugando", cls: "btn-secondary" },
           { action: "end-game", label: "Elegir otro juego", cls: "btn-purple" },
         ])
-      : nonHostNote("El anfitrión elige si siguen o cambian de juego."));
+      : hostTurnNote(w, "elija si siguen o cambian de juego"));
     return;
   }
 
   let privacy = "";
-  if (info.type === "yesno" || info.type === "experience") privacy = revealGender ? "🛡️ Voto anónimo. Se ve el total y el desglose de los géneros con 3 o más personas." : "🛡️ Voto anónimo. Solo se muestra el total del grupo.";
+  if (info.type === "yesno" || info.type === "experience") privacy = revealGender ? "🛡️ Voto secreto: solo se ve el total y el desglose de los géneros con 3 o más personas." : "🛡️ Voto secreto: solo se ve el total del grupo.";
   else if (info.type === "suspect") privacy = "🛡️ Voto secreto: nadie ve por quién votaste.";
   else if (info.type === "choice") privacy = "🛡️ Voto secreto: solo se ven los porcentajes.";
 
@@ -2136,11 +2263,11 @@ function renderPreguntas(w) {
       }
       paint($("g-vote-area"), voteButtonsHtml(buttons));
     }
-    $("g-progress").textContent = `🗳️ ${votes.length} de ${players.length} votaron`;
+    $("g-progress").textContent = `🗳️ ${doneCountShown(w, votes.length, players.length)} de ${players.length} votaron`;
     paint($("g-results"), "");
     paint($("game-host-bar"), host
       ? hostButtons([waitingButton(everyoneVoted, votes.length, players.length, "show-results", "📊 Mostrar resultados", room), SKIP_BUTTON])
-      : nonHostNote("Cuando todos voten, el anfitrión sigue."));
+      : waitNote(w, "muestre los resultados"));
     return;
   }
 
@@ -2159,7 +2286,7 @@ function renderPreguntas(w) {
   }
   paint($("game-host-bar"), host
     ? hostButtons(resultsHostButtons(room))
-    : nonHostNote("Esperando la siguiente pregunta..."));
+    : hostTurnNote(w, "pase a la siguiente pregunta"));
 }
 
 // ---------- Preguntas abiertas: ruleta + veredicto del grupo ----------
@@ -2253,7 +2380,7 @@ function renderOpenQuestion(w, players, host) {
       ? hostButtons(sp
           ? [{ action: "reroll-speaker", label: "🎲 Otra persona", cls: "btn-secondary" }, { action: "open-rate", label: "¡Ya respondió! A votar", cls: "btn-purple" }]
           : [{ action: "next-question", label: "Siguiente pregunta" }])
-      : nonHostNote("El anfitrión avisa cuando termine de responder."));
+      : hostTurnNote(w, "abra la votación cuando termine la respuesta"));
     return;
   }
 
@@ -2268,11 +2395,11 @@ function renderOpenQuestion(w, players, host) {
       paint(area, `<p class="guess-prompt">¿Qué te pareció la respuesta de ${escapeHtml(sp.name)}?</p>` +
         voteButtonsHtml(RATING_OPTIONS.map((o) => ({ value: o.value, label: o.label, html: o.label, cls: "option compact" }))));
     }
-    $("g-progress").textContent = `🗳️ ${votes.length} de ${voters.length} votaron`;
+    $("g-progress").textContent = `🗳️ ${doneCountShown(w, votes.length, voters.length)} de ${voters.length} votaron`;
     paint($("g-results"), "");
     paint($("game-host-bar"), host
       ? hostButtons([waitingButton(everyoneVoted, votes.length, voters.length, "show-results", "Ver el veredicto", room), SKIP_BUTTON])
-      : nonHostNote("Cuando todos voten, el anfitrión muestra el veredicto."));
+      : waitNote(w, "muestre el veredicto"));
     return;
   }
 
@@ -2284,7 +2411,7 @@ function renderOpenQuestion(w, players, host) {
     : `<p class="muted-small center">Nadie votó esta respuesta.</p>`);
   paint($("game-host-bar"), host
     ? hostButtons(resultsHostButtons(room))
-    : nonHostNote("Esperando la siguiente pregunta..."));
+    : hostTurnNote(w, "pase a la siguiente pregunta"));
 }
 
 // Los resultados solo se muestran cuando votó cada jugador conectado
@@ -2328,6 +2455,8 @@ function waitingButton(everyoneDone, doneCount, expected, action, label, room) {
     const missing = expected - doneCount;
     return { action, label: `${label} (${missing === 1 ? "falta 1" : `faltan ${missing}`})`, cls: "btn-purple" };
   }
+  const w = roomWatcher;
+  if (w?.room && doneCountShown(w, doneCount, expected) >= expected) return { action, label: "Cargando los votos…", cls: "btn-purple", disabled: true };
   return { action, label: `⏳ Esperando a todos (${doneCount} de ${expected})`, cls: "btn-purple", disabled: true };
 }
 
@@ -2372,7 +2501,7 @@ function renderConfesiones(w) {
       <div class="room-box inner">
         <h3 class="panel-title">Escribe tu confesión 🤫</h3>
         <div class="notice ${reveal ? "notice-warn" : "notice-safe"}">
-          ${reveal ? "👀 Al final de cada votación se revelará quién la escribió." : "🛡️ 100% anónima: tu nombre no se guarda en ningún lado."}
+          ${reveal ? "👀 Al final de cada votación se revelará quién la escribió." : "🛡️ Anónima: el grupo la leerá e intentará adivinar de quién es, pero la app nunca dirá quién la escribió. Solo se ve quién ya envió la suya."}
         </div>
         ${submitted
           ? `<div class="voted-status">✓ Tu confesión está guardada</div>`
@@ -2383,10 +2512,10 @@ function renderConfesiones(w) {
       </div>`
     );
     const everyoneSent = allDone(w.subs.length, players.length);
-    $("g-progress").textContent = `✍️ ${w.subs.length} de ${players.length} ya enviaron`;
+    $("g-progress").textContent = `✍️ ${doneCountShown(w, w.subs.length, players.length)} de ${players.length} ya enviaron`;
     paint($("game-host-bar"), host
       ? hostButtons([w.subs.length ? waitingButton(everyoneSent, w.subs.length, players.length, "conf-start-vote", "🗳️ Empezar votación", room) : { action: "conf-start-vote", label: "⏳ Esperando la primera confesión", disabled: true }])
-      : nonHostNote("Cuando todos envíen, el anfitrión empieza la votación."));
+      : waitNote(w, "empiece la votación"));
     return;
   }
 
@@ -2422,8 +2551,9 @@ function renderConfesiones(w) {
     ));
   else paint($("g-vote-area"), "");
 
-  $("g-progress").textContent = `🗳️ ${votes.length} de ${players.length} votaron`;
+  $("g-progress").textContent = `🗳️ ${doneCountShown(w, votes.length, players.length)} de ${players.length} votaron`;
   let results = showResults && votes.length ? `<div class="results-box">${suspectResultsHtml(votes, w.players)}</div>` : "";
+  if (showResults && !reveal) results += `<div class="notice notice-safe">🤫 Esto es solo lo que cree el grupo. La app no guarda quién la escribió, así que no lo revelará.</div>`;
   if (room.currentAuthor) {
     results += `<div class="author-reveal"><span class="eyebrow">💥 La confesión era de</span><div class="speaker-name">${escapeHtml(room.currentAuthor)}</div></div>`;
   }
@@ -2439,7 +2569,7 @@ function renderConfesiones(w) {
               { action: "conf-next", label: isLast ? "Terminar ronda ➔" : "Siguiente confesión ➔" },
             ]
       )
-    : nonHostNote(showResults ? "Esperando al anfitrión..." : "El anfitrión muestra los resultados cuando todos voten."));
+    : (showResults ? hostTurnNote(w, "siga") : waitNote(w, "muestre los resultados")));
 }
 
 async function submitConfession() {
@@ -2459,7 +2589,6 @@ async function submitConfession() {
     store("session", submissionKey(room), "1");
     markStepDone();
     renderGame(w);
-    showToast("Confesión enviada", "🔒");
   } catch (err) {
     showToast("No se pudo enviar: " + friendlyError(err), "❌");
   }
@@ -2499,10 +2628,10 @@ function renderTres(w) {
       </div>`
     );
     const everyoneWrote = allDone(w.subs.length, players.length);
-    $("g-progress").textContent = `✍️ ${w.subs.length} de ${players.length} están listos`;
+    $("g-progress").textContent = `✍️ ${doneCountShown(w, w.subs.length, players.length)} de ${players.length} están listos`;
     paint($("game-host-bar"), host
       ? hostButtons([w.subs.length ? waitingButton(everyoneWrote, w.subs.length, players.length, "tres-start-vote", "🎯 Empezar a adivinar", room) : { action: "tres-start-vote", label: "⏳ Esperando al primero", disabled: true }])
-      : nonHostNote("Cuando todos estén listos, el anfitrión empieza."));
+      : waitNote(w, "empiece"));
     return;
   }
 
@@ -2557,7 +2686,7 @@ function renderTres(w) {
     ));
     paint($("g-results"), "");
   }
-  $("g-progress").textContent = revealed ? "" : `🗳️ ${votes.length} de ${voters.length} votaron`;
+  $("g-progress").textContent = revealed ? "" : `🗳️ ${doneCountShown(w, votes.length, voters.length)} de ${voters.length} votaron`;
 
   const isLast = room.pos + 1 >= room.order.length;
   const everyoneVoted = voters.length === 0 || allDone(votes.length, voters.length);
@@ -2567,7 +2696,7 @@ function renderTres(w) {
           ? [{ action: "tres-next", label: isLast ? "Terminar ➔" : "Siguiente jugador ➔" }]
           : [revealOrNext(false, everyoneVoted, votes.length, voters.length, "tres-reveal", "🎉 Revelar la verdad")]
       )
-    : nonHostNote(revealed ? "Esperando al siguiente jugador..." : "El anfitrión revela la verdad cuando todos voten."));
+    : (revealed ? hostTurnNote(w, "pase al siguiente turno") : waitNote(w, "revele la verdad")));
 }
 
 async function submitTres() {
@@ -2589,7 +2718,6 @@ async function submitTres() {
     store("session", submissionKey(room), "1");
     markStepDone();
     renderGame(w);
-    showToast("Afirmaciones guardadas", "🎭");
   } catch (err) {
     showToast("No se pudo guardar: " + friendlyError(err), "❌");
   }
@@ -2686,7 +2814,7 @@ function renderDuo(w) {
     <div class="progress-line" id="g-progress"></div>`
   );
 
-  $("g-progress").textContent = revealed ? "" : `🔐 ${answers.length} de ${players.length} respondieron`;
+  $("g-progress").textContent = revealed ? "" : `🔐 ${doneCountShown(w, answers.length, players.length)} de ${players.length} respondieron`;
   if (revealed) paint($("g-results"), duoRevealHtml(answers, info));
 
   paint($("game-host-bar"), isHost()
@@ -2694,7 +2822,7 @@ function renderDuo(w) {
         revealOrNext(revealed, everyoneAnswered, answers.length, players.length, "duo-reveal", "👀 Revelar respuestas", "duo-next", "Siguiente pregunta ➔"),
         ...(revealed ? [] : [{ ...SKIP_BUTTON, action: "duo-next" }]),
       ])
-    : nonHostNote(revealed ? "El anfitrión pasa a la siguiente pregunta." : "El anfitrión revela las respuestas cuando todos respondan."));
+    : (revealed ? hostTurnNote(w, "pase a la siguiente pregunta") : waitNote(w, "revele las respuestas")));
 }
 
 async function submitDuo(presetAnswer) {
@@ -2861,7 +2989,7 @@ function renderPersona(w) {
     const everyone = allDone(done, expected);
     paint($("game-host-bar"), host
       ? hostButtons([done ? waitingButton(everyone, done, expected, "persona-start-reveal", "▶️ Comenzar ronda", room) : { action: "persona-start-reveal", label: "⏳ Esperando al primero", disabled: true }])
-      : nonHostNote("Cuando todos finalicen, el anfitrión comienza la ronda."));
+      : waitNote(w, "comience la ronda"));
     return;
   }
 
@@ -2897,7 +3025,7 @@ function renderPersona(w) {
           ? { action: "persona-next-msg", label: `💬 Siguiente mensaje (${reveal.shown + 1} de ${reveal.total})`, cls: "btn-purple" }
           : { action: "persona-next-person", label: isLast ? "Terminar ➔" : "Siguiente persona ➔" },
       ])
-    : nonHostNote(moreMessages ? "El anfitrión va mostrando los mensajes uno por uno." : "Esperando a la siguiente persona..."));
+    : hostTurnNote(w, moreMessages ? "muestre el siguiente mensaje" : "pase a la siguiente persona"));
 }
 
 function handlePersonaClick(e) {
@@ -3049,7 +3177,7 @@ function renderEndPanel(w, title, restartAction) {
         { action: restartAction, label: "🔁 Otra ronda", cls: "btn-purple" },
         { action: "end-game", label: "Elegir otro juego", cls: "btn-secondary" },
       ])
-    : nonHostNote("Esperando al anfitrión..."));
+    : hostTurnNote(w, "elija si juegan otra ronda"));
 }
 
 // ---------- Acciones del anfitrión ----------
@@ -3183,7 +3311,7 @@ const HOST_ACTIONS = {
 
 $("game-host-bar").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-host]");
-  if (!btn || btn.disabled) return;
+  if (!btn || btn.disabled || justChanged()) return;
   btn.disabled = true;
   Promise.resolve(HOST_ACTIONS[btn.dataset.host]?.()).finally(() => { btn.disabled = false; });
 });
@@ -3194,11 +3322,13 @@ $("game-panel").addEventListener("click", (e) => {
   if (handlePersonaClick(e)) return;
   const voteBtn = e.target.closest(".vote-btn[data-vote]");
   if (voteBtn) {
+    if (justChanged()) return;
     handleVoteClick(voteBtn);
     return;
   }
   const duoBtn = e.target.closest(".vote-btn[data-duo]");
   if (duoBtn) {
+    if (justChanged()) return;
     submitDuo(duoBtn.dataset.duo);
     return;
   }
@@ -3214,15 +3344,20 @@ $("game-panel").addEventListener("keydown", (e) => {
   if (e.target.id === "txt-duo-answer") submitDuo();
 });
 
-$("btn-game-back").addEventListener("click", () => {
+$("btn-game-back").addEventListener("click", async () => {
   if (isHost()) {
     const r = roomWatcher?.room;
-    if (r?.mode === "preguntas" && r.phase !== "summary" && (r.highlights || []).length > 0) {
-      if (confirm("¿Terminar este juego? Primero verán el resumen de la partida.")) hostUpdate({ phase: "summary" });
-    } else if (confirm(tr("¿Terminar este juego? Podrás elegir otro al tiro.", "¿Terminar este juego? Podrás elegir otro enseguida."))) {
-      HOST_ACTIONS["end-game"]();
-    }
-  } else if (confirm("¿Salir de la sala?")) {
+    const game = r?.gameId;
+    const summary = r?.mode === "preguntas" && r.phase !== "summary" && (r.highlights || []).length > 0;
+    const text = summary
+      ? "¿Terminar este juego? Primero verán el resumen de la partida."
+      : tr("¿Terminar este juego? Podrás elegir otro al tiro.", "¿Terminar este juego? Podrás elegir otro enseguida.");
+    if (!(await askConfirm(text, "Terminar"))) return;
+    const now = roomWatcher?.room;
+    if (!isHost() || now?.state !== "playing" || now.gameId !== game) return;
+    if (summary) hostUpdate({ phase: "summary" });
+    else HOST_ACTIONS["end-game"]();
+  } else if (await askConfirm("¿Salir de la sala?", "Salir")) {
     leaveRoom();
   }
 });
@@ -3792,5 +3927,18 @@ function openTermsGate(onAccept) {
   setTimeout(() => adult.focus(), 100);
 }
 
-if (termsAccepted()) restoreRoomFromUrlOrSession();
+// Mientras se vuelve a una sala guardada se ve "Retomando tu partida…" en vez de la portada
+async function resumeSavedRoom() {
+  const done = () => document.documentElement.classList.remove("resuming");
+  const limit = setTimeout(done, 8000);
+  try {
+    await restoreRoomFromUrlOrSession();
+    for (let i = 0; i < 30 && roomWatcher && !roomWatcher.room; i++) await new Promise((r) => setTimeout(r, 100));
+  } finally {
+    clearTimeout(limit);
+    done();
+  }
+}
+
+if (termsAccepted()) resumeSavedRoom();
 else openTermsGate(restoreRoomFromUrlOrSession);

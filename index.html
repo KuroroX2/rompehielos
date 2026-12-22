@@ -9,7 +9,12 @@
   <meta http-equiv="Cache-Control" content="no-cache">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=20261222172934">
+  <link rel="stylesheet" href="style.css?v=20261222182532">
+  <script>
+    // Si este celular sigue en una sala, no mostrar la portada mientras se vuelve a ella
+    try { if (localStorage.rh_room && localStorage.rh_terms && localStorage.rh_player_name) document.documentElement.classList.add("resuming"); } catch (e) {}
+    setTimeout(function () { document.documentElement.classList.remove("resuming"); }, 12000);
+  </script>
 </head>
 <body>
 
@@ -459,6 +464,19 @@
     </div>
   </div>
 
+  <!-- ========== CONFIRMAR (salir, terminar) ========== -->
+  <div class="modal-overlay" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="lbl-confirm-text">
+    <div class="modal-content small">
+      <h3 class="panel-title" id="lbl-confirm-text"></h3>
+      <div class="stack">
+        <button type="button" class="btn btn-danger btn-block" id="btn-confirm-yes">Sí</button>
+        <button type="button" class="btn btn-secondary btn-block" id="btn-confirm-no">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="resuming-screen" role="status"><span class="brand-mark" aria-hidden="true"></span><p>Retomando tu partida…</p></div>
+
   <!-- ========== CAMBIAR DE SALA ========== -->
   <div class="modal-overlay" id="modal-switch-room">
     <div class="modal-content small">
@@ -494,6 +512,6 @@
     <div>RompeHielos · para que la conversación no muera</div>
   </footer>
 
-  <script type="module" src="app.js?v=20261222172934"></script>
+  <script type="module" src="app.js?v=20261222182532"></script>
 </body>
 </html>

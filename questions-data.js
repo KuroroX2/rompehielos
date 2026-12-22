@@ -1,6 +1,6 @@
 // questions-data.js - Banco oficial de RompeHielos (8 categorías)
-import { PREGUNTAS_18 } from "./questions-18.js?v=20261222172934";
-import { PREGUNTAS_TRABAJO } from "./questions-trabajo.js?v=20261222172934";
+import { PREGUNTAS_18 } from "./questions-18.js?v=20261222182532";
+import { PREGUNTAS_TRABAJO } from "./questions-trabajo.js?v=20261222182532";
 
 export const DEFAULT_CATEGORIES = [
   {
